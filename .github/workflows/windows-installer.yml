@@ -1,0 +1,40 @@
+# 릴리스를 공개하면 윈도우 설치 파일(CutCake-Windows-Setup.exe)을 자동으로 만들어 붙입니다.
+# 재료: 그 릴리스의 CutCake-Windows-Update.zip(프로그램) + 기준 설치 파일의 런타임(파이썬·ffmpeg·Git)
+name: Windows installer
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "릴리스 태그 (예: v1.0.4)"
+        required: true
+permissions:
+  contents: write
+env:
+  BASE_TAG: v1.0.3   # 런타임을 꺼내 쓸 설치 파일이 들어 있는 릴리스
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq nsis p7zip-full unzip
+      - name: Build and attach
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" --json assets -q '.assets[].name' | grep -qx CutCake-Windows-Setup.exe; then
+            echo "이미 설치 파일이 있습니다."; exit 0; fi
+          cd build && mkdir -p payload
+          gh release download "$TAG" -p CutCake-Windows-Update.zip
+          unzip -q CutCake-Windows-Update.zip && mv CutCake payload/kit
+          gh release download "$BASE_TAG" -p CutCake-Windows-Setup.exe -O base.exe
+          7z x -y -obase base.exe '$LOCALAPPDATA/CutCake/runtime/*' '$PLUGINSDIR/PortableGit.7z.exe' > /dev/null
+          mv 'base/$LOCALAPPDATA/CutCake/runtime' payload/runtime
+          mv 'base/$PLUGINSDIR/PortableGit.7z.exe' payload/PortableGit.7z.exe
+          LANG=C.UTF-8 LC_ALL=C.UTF-8 makensis -V2 -DVERSION="${TAG#v}" cutcake.nsi
+          ls -la CutCake-Windows-Setup.exe
+          gh release upload "$TAG" CutCake-Windows-Setup.exe --clobber
