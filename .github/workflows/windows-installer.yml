@@ -35,6 +35,6 @@ jobs:
           7z x -y -obase base.exe '$LOCALAPPDATA/CutCake/runtime/*' '$PLUGINSDIR/PortableGit.7z.exe' > /dev/null
           mv 'base/$LOCALAPPDATA/CutCake/runtime' payload/runtime
           mv 'base/$PLUGINSDIR/PortableGit.7z.exe' payload/PortableGit.7z.exe
-          LANG=C.UTF-8 LC_ALL=C.UTF-8 makensis -V2 -DVERSION="${TAG#v}" cutcake.nsi
+          LANG=C.UTF-8 LC_ALL=C.UTF-8 makensis -V2 -DSALES -DVERSION="${TAG#v}" cutcake.nsi
           ls -la CutCake-Windows-Setup.exe
           gh release upload "$TAG" CutCake-Windows-Setup.exe --clobber
