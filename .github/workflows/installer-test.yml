@@ -11,7 +11,7 @@ permissions:
 jobs:
   test:
     runs-on: windows-latest
-    timeout-minutes: 40
+    timeout-minutes: 25
     steps:
       - name: Run the installer like a user
         shell: pwsh
@@ -53,8 +53,7 @@ jobs:
           foreach ($t in $tags) {
             gh release download $t -p CutCake-Windows-Setup.exe -R $env:GITHUB_REPOSITORY -O "setup_$t.exe"
             $e = Join-Path $PWD "setup_$t.exe"
-            Set-Content -Path $e -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3`r`nHostUrl=https://github.com/"
-            Write-Output "=== start timing $t (size $((Get-Item $e).Length), downloaded-from-internet mark on) ==="
+            Write-Output "=== start timing $t (size $((Get-Item $e).Length), Defender realtime on) ==="
             foreach ($n in 1..2) {
               $sw = [Diagnostics.Stopwatch]::StartNew()
               $p = Start-Process $e -PassThru
@@ -131,4 +130,14 @@ jobs:
           $log = Join-Path $inst 'Review\logs'
           Get-ChildItem $log -ErrorAction SilentlyContinue | ForEach-Object { Write-Output "LOGFILE $($_.Name) $($_.Length)" }
           Get-ChildItem $inst -Filter '*.log' -Recurse -ErrorAction SilentlyContinue | Select-Object -First 3 | ForEach-Object { Write-Output "--- $($_.FullName)"; Get-Content $_.FullName -Tail 15 | ForEach-Object { Write-Output "LOG $_" } }
+          Write-Output "=== downloaded-from-internet mark test ==="
+          $m = Join-Path $PWD 'marked.exe'; Copy-Item $exe $m
+          Set-Content -Path $m -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3`r`nHostUrl=https://github.com/"
+          $j = Start-Job -ScriptBlock { param($x) Start-Process $x } -ArgumentList $m
+          Start-Sleep -Seconds 25
+          Write-Output "RESULT marked: job state $($j.State)"
+          Write-Output ("RESULT marked windows: " + ((Get-Process | Where-Object MainWindowTitle | ForEach-Object { "$($_.Name)='$($_.MainWindowTitle)'" }) -join '; '))
+          Shot "marked"
+          Get-Process | Where-Object { $_.Path -eq $m } | Stop-Process -Force -ErrorAction SilentlyContinue
+          Stop-Job $j -ErrorAction SilentlyContinue
           Write-Output "=== done ==="
