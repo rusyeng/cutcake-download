@@ -2,7 +2,7 @@
 ; 관리자 권한 없이 사용자 폴더에 설치. 터미널 창은 뜨지 않음. /S 로 창 없이 설치(앱 안 업데이트용).
 Unicode true
 !ifndef VERSION
-  !define VERSION "1.0.4"
+  !define VERSION "1.0.8"
 !endif
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
@@ -28,22 +28,53 @@ VIAddVersionKey "LegalCopyright" "Cinema Seoul"
 !define MUI_UNICON "payload\kit\cutcake.ico"
 !define MUI_ABORTWARNING
 
-!define MUI_WELCOMEPAGE_TITLE "CutCake 설치"
-!define MUI_WELCOMEPAGE_TEXT "AI 편집자가 영상을 편집하고, 리뷰 페이지에서 피드백을 남기면 다음 버전을 만들어 주는 CutCake를 설치합니다.$\r$\n$\r$\n필요한 프로그램(파이썬, ffmpeg, Git, Claude Code)까지 한 번에 설치합니다. 관리자 권한은 필요 없습니다.$\r$\n$\r$\n'다음'을 눌러 주십시오."
+!define MUI_WELCOMEPAGE_TITLE "$(T_WelcomeTitle)"
+!define MUI_WELCOMEPAGE_TEXT "$(T_WelcomeText)"
 !insertmacro MUI_PAGE_WELCOME
-!define MUI_DIRECTORYPAGE_TEXT_TOP "촬영 원본과 완성본을 담을 작업 폴더입니다. 그대로 두는 것을 권합니다 (OneDrive 안은 피해 주십시오)."
+!define MUI_DIRECTORYPAGE_TEXT_TOP "$(T_DirText)"
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
-!define MUI_FINISHPAGE_TITLE "설치가 끝났습니다"
-!define MUI_FINISHPAGE_TEXT "CutCake 를 열면 '시작하기' 화면에서 Claude 로그인과 첫 프로젝트를 차례로 안내합니다."
+!define MUI_FINISHPAGE_TITLE "$(T_FinishTitle)"
+!define MUI_FINISHPAGE_TEXT "$(T_FinishText)"
 !define MUI_FINISHPAGE_RUN
-!define MUI_FINISHPAGE_RUN_TEXT "CutCake 열기"
+!define MUI_FINISHPAGE_RUN_TEXT "$(T_Run)"
 !define MUI_FINISHPAGE_RUN_FUNCTION OpenCutCake
 !insertmacro MUI_PAGE_FINISH
 
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
+; 윈도우 표시 언어가 한국어면 한국어, 아니면 영어로 보인다 (맨 앞 언어가 기본)
+!insertmacro MUI_LANGUAGE "English"
 !insertmacro MUI_LANGUAGE "Korean"
+
+LangString T_WelcomeTitle ${LANG_KOREAN} "CutCake 설치"
+LangString T_WelcomeTitle ${LANG_ENGLISH} "Install CutCake"
+LangString T_WelcomeText ${LANG_KOREAN} "AI 편집자가 영상을 편집하고, 리뷰 페이지에서 피드백을 남기면 다음 버전을 만들어 주는 CutCake를 설치합니다.$\r$\n$\r$\n필요한 프로그램(파이썬, ffmpeg, Git, Claude Code)까지 한 번에 설치합니다. 관리자 권한은 필요 없습니다.$\r$\n$\r$\n'다음'을 눌러 주십시오."
+LangString T_WelcomeText ${LANG_ENGLISH} "This installs CutCake. Your AI editor cuts the video, you leave feedback on the review page, and it makes the next version.$\r$\n$\r$\nEverything it needs (Python, ffmpeg, Git, Claude Code) is installed in one go. No administrator rights required.$\r$\n$\r$\nClick Next to continue."
+LangString T_DirText ${LANG_KOREAN} "촬영 원본과 완성본을 담을 작업 폴더입니다. 그대로 두는 것을 권합니다 (OneDrive 안은 피해 주십시오)."
+LangString T_DirText ${LANG_ENGLISH} "This is the work folder for your footage and finished videos. Keeping the default is recommended (avoid folders inside OneDrive)."
+LangString T_FinishTitle ${LANG_KOREAN} "설치가 끝났습니다"
+LangString T_FinishTitle ${LANG_ENGLISH} "CutCake is installed"
+LangString T_FinishText ${LANG_KOREAN} "CutCake 를 열면 '시작하기' 화면에서 AI 연결과 첫 영상 만들기를 차례로 안내합니다."
+LangString T_FinishText ${LANG_ENGLISH} "Open CutCake and the Get started page walks you through connecting your AI and making your first video."
+LangString T_Run ${LANG_KOREAN} "CutCake 열기"
+LangString T_Run ${LANG_ENGLISH} "Open CutCake"
+LangString T_Copy1 ${LANG_KOREAN} "프로그램 파일 복사 중 (1~2분)…"
+LangString T_Copy1 ${LANG_ENGLISH} "Copying program files (1-2 minutes)…"
+LangString T_Copy2 ${LANG_KOREAN} "CutCake 파일 복사 중…"
+LangString T_Copy2 ${LANG_ENGLISH} "Copying CutCake files…"
+LangString T_Git ${LANG_KOREAN} "Git 준비 중…"
+LangString T_Git ${LANG_ENGLISH} "Preparing Git…"
+LangString T_Finish ${LANG_KOREAN} "마무리 중 (Claude Code 설치, 경로 설정, 리뷰 서버 실행)…"
+LangString T_Finish ${LANG_ENGLISH} "Finishing up (installing Claude Code, setting paths, starting the review server)…"
+LangString T_ScNew ${LANG_KOREAN} "새 프로젝트"
+LangString T_ScNew ${LANG_ENGLISH} "New project"
+LangString T_ScReview ${LANG_KOREAN} "리뷰 페이지"
+LangString T_ScReview ${LANG_ENGLISH} "Review page"
+LangString T_ScFolder ${LANG_KOREAN} "작업 폴더"
+LangString T_ScFolder ${LANG_ENGLISH} "Work folder"
+LangString T_ScUninst ${LANG_KOREAN} "CutCake 제거"
+LangString T_ScUninst ${LANG_ENGLISH} "Uninstall CutCake"
 
 !define RT "$LOCALAPPDATA\CutCake\runtime"
 !define PYW "$LOCALAPPDATA\CutCake\runtime\python\pythonw.exe"
@@ -62,13 +93,13 @@ Section "CutCake" SecMain
   Pop $0
   Sleep 800
 
-  DetailPrint "프로그램 파일 복사 중 (1~2분)…"
+  DetailPrint "$(T_Copy1)"
   SetOverwrite try                     ; 작업 중인 렌더가 쓰고 있는 파일은 건너뜀 (버전 간 같은 파일)
   SetOutPath "${RT}"
   File /r "payload\runtime\*.*"
   SetOverwrite on
 
-  DetailPrint "CutCake 파일 복사 중…"
+  DetailPrint "$(T_Copy2)"
   SetOutPath "$INSTDIR\Review"
   File /r /x __pycache__ /x license_config.json "payload\kit\Review\*.*"
   !ifdef SALES
@@ -80,6 +111,7 @@ Section "CutCake" SecMain
   File "payload\kit\setup\post_install.ps1"
   SetOutPath "$INSTDIR"
   File "payload\kit\시작하기.md"
+  File "payload\kit\Start here.md"
   File "payload\kit\cutcake.ico"
   StrCpy $1 ""
   ${If} ${FileExists} "$INSTDIR\CLAUDE.md"
@@ -99,7 +131,7 @@ Section "CutCake" SecMain
   ${IfNot} ${FileExists} "$PROGRAMFILES64\Git\bin\bash.exe"
   ${AndIfNot} ${FileExists} "$LOCALAPPDATA\Programs\Git\bin\bash.exe"
   ${AndIfNot} ${FileExists} "$LOCALAPPDATA\CutCake\git\bin\bash.exe"
-    DetailPrint "Git 준비 중…"
+    DetailPrint "$(T_Git)"
     InitPluginsDir
     File "/oname=$PLUGINSDIR\PortableGit.7z.exe" "payload\PortableGit.7z.exe"
     nsExec::ExecToLog '"$PLUGINSDIR\PortableGit.7z.exe" -o"$LOCALAPPDATA\CutCake\git" -y'
@@ -108,7 +140,7 @@ Section "CutCake" SecMain
 
   WriteUninstaller "$INSTDIR\Uninstall CutCake.exe"
 
-  DetailPrint "마무리 중 (Claude Code 설치, 경로 설정, 리뷰 서버 실행)…"
+  DetailPrint "$(T_Finish)"
   nsExec::ExecToLog 'powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "$INSTDIR\setup\post_install.ps1" -Dest "$INSTDIR" $1'
   Pop $0
 
@@ -116,10 +148,10 @@ Section "CutCake" SecMain
   CreateShortcut "$DESKTOP\CutCake.lnk" "${PYW}" '"$INSTDIR\Review\launcher.pyw" auto' "$INSTDIR\cutcake.ico"
   CreateDirectory "$SMPROGRAMS\CutCake"
   CreateShortcut "$SMPROGRAMS\CutCake\CutCake.lnk" "${PYW}" '"$INSTDIR\Review\launcher.pyw" auto' "$INSTDIR\cutcake.ico"
-  CreateShortcut "$SMPROGRAMS\CutCake\새 프로젝트.lnk" "${PYW}" '"$INSTDIR\Review\launcher.pyw" new' "$INSTDIR\cutcake.ico"
-  CreateShortcut "$SMPROGRAMS\CutCake\리뷰 페이지.lnk" "${PYW}" '"$INSTDIR\Review\launcher.pyw" review' "$INSTDIR\cutcake.ico"
-  CreateShortcut "$SMPROGRAMS\CutCake\작업 폴더.lnk" "$INSTDIR"
-  CreateShortcut "$SMPROGRAMS\CutCake\CutCake 제거.lnk" "$INSTDIR\Uninstall CutCake.exe"
+  CreateShortcut "$SMPROGRAMS\CutCake\$(T_ScNew).lnk" "${PYW}" '"$INSTDIR\Review\launcher.pyw" new' "$INSTDIR\cutcake.ico"
+  CreateShortcut "$SMPROGRAMS\CutCake\$(T_ScReview).lnk" "${PYW}" '"$INSTDIR\Review\launcher.pyw" review' "$INSTDIR\cutcake.ico"
+  CreateShortcut "$SMPROGRAMS\CutCake\$(T_ScFolder).lnk" "$INSTDIR"
+  CreateShortcut "$SMPROGRAMS\CutCake\$(T_ScUninst).lnk" "$INSTDIR\Uninstall CutCake.exe"
 
   ; 설정 → 앱 목록
   WriteRegStr HKCU "${UNKEY}" "DisplayName" "CutCake"
@@ -155,6 +187,7 @@ Section "Uninstall"
   RMDir /r "$INSTDIR\setup"
   Delete "$INSTDIR\cutcake.ico"
   Delete "$INSTDIR\시작하기.md"
+  Delete "$INSTDIR\Start here.md"
   Delete "$INSTDIR\Uninstall CutCake.exe"
   DeleteRegKey HKCU "${UNKEY}"
 SectionEnd
