@@ -1,0 +1,28 @@
+# 샘플 프로젝트(CutCake-Sample.zip)를 조각으로 올리면 하나로 합쳐 'sample' 릴리스에 붙입니다.
+# 리뷰 페이지의 '샘플로 연습하기'가 이 파일을 받습니다.
+name: Sample
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  join:
+    if: github.event_name == 'workflow_dispatch' || github.event.release.tag_name == 'sample'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Join parts and attach
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ccb0a8cc4e3db4c36541600cb023eb545c10a026d3af1a7291f39215211ef58b
+        run: |
+          set -euo pipefail
+          R="$GITHUB_REPOSITORY"
+          mkdir parts && gh release download sample -R "$R" -p 'part-*' -D parts
+          ls -la parts
+          cat $(ls parts/part-* | sort) > CutCake-Sample.zip
+          echo "$SHA  CutCake-Sample.zip" | sha256sum -c -
+          unzip -tq CutCake-Sample.zip
+          gh release upload sample CutCake-Sample.zip -R "$R" --clobber
+          for f in parts/part-*; do gh release delete-asset sample "$(basename "$f")" -R "$R" -y; done
