@@ -46,8 +46,32 @@ jobs:
               ($all | ForEach-Object { $_.Current.Name } | Where-Object { $_ } | Select-Object -First 25) -join ' | '
             } catch { "UIA FAILED: $_" }
           }
-          gh release download $env:TAG -p CutCake-Windows-Setup.exe -R $env:GITHUB_REPOSITORY
-          $exe = Join-Path $PWD 'CutCake-Windows-Setup.exe'
+          # 이 작업을 돌리는 PowerShell 7 의 모듈 경로가 설치 파일이 부르는 Windows PowerShell 로 새지 않게 (사용자 PC 와 같은 조건)
+          $env:PSModulePath = [Environment]::GetEnvironmentVariable('PSModulePath', 'Machine')
+          try { Set-MpPreference -DisableRealtimeMonitoring $false -ErrorAction Stop; Start-Sleep 5 } catch { Write-Output "RESULT defender enable failed: $_" }
+          $tags = $env:TAG -split ','
+          foreach ($t in $tags) {
+            gh release download $t -p CutCake-Windows-Setup.exe -R $env:GITHUB_REPOSITORY -O "setup_$t.exe"
+            $e = Join-Path $PWD "setup_$t.exe"
+            Set-Content -Path $e -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3`r`nHostUrl=https://github.com/"
+            Write-Output "=== start timing $t (size $((Get-Item $e).Length), downloaded-from-internet mark on) ==="
+            foreach ($n in 1..2) {
+              $sw = [Diagnostics.Stopwatch]::StartNew()
+              $p = Start-Process $e -PassThru
+              $seen = $false
+              for ($i = 0; $i -lt 600; $i++) {
+                Start-Sleep -Milliseconds 300; $p.Refresh()
+                if ($p.HasExited) { Write-Output "RESULT timing $t run$n : exited code $($p.ExitCode) after $([math]::Round($sw.Elapsed.TotalSeconds,1))s"; break }
+                if ($p.MainWindowTitle) { $seen = $true; Write-Output "RESULT timing $t run$n : window '$($p.MainWindowTitle)' after $([math]::Round($sw.Elapsed.TotalSeconds,1))s"; break }
+              }
+              if (-not $seen -and -not $p.HasExited) { Write-Output "RESULT timing $t run$n : NO WINDOW after $([math]::Round($sw.Elapsed.TotalSeconds,1))s cpu=$($p.CPU)" }
+              Write-Output ("RESULT windows now: " + ((Get-Process | Where-Object MainWindowTitle | ForEach-Object { "$($_.Name)='$($_.MainWindowTitle)'" }) -join '; '))
+              if ($n -eq 1) { Shot "start_$t" }
+              Get-Process | Where-Object { $_.Path -eq $e } | Stop-Process -Force -ErrorAction SilentlyContinue
+              Start-Sleep -Seconds 3
+            }
+          }
+          $exe = Join-Path $PWD ("setup_" + $tags[-1] + ".exe")
           Write-Output "RESULT os: $((Get-CimInstance Win32_OperatingSystem).Caption) ui=$((Get-UICulture).Name)"
           Write-Output "RESULT exe size: $((Get-Item $exe).Length) sha256: $((Get-FileHash $exe).Hash)"
           try { Write-Output "RESULT defender realtime: $((Get-MpComputerStatus).RealTimeProtectionEnabled)" } catch { Write-Output "RESULT defender: unknown" }
@@ -68,7 +92,7 @@ jobs:
             Start-Sleep -Seconds 2
             Write-Output ("RESULT windows now: " + ((Get-Process | Where-Object MainWindowTitle | ForEach-Object { "$($_.Name)='$($_.MainWindowTitle)'" }) -join '; '))
             if ($seen) { Write-Output ("RESULT texts($lang): " + (Texts $p.MainWindowHandle)) }
-            Shot "gui_$lang"
+            Shot "gui"
             if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
             Get-Process CutCake-Windows-Setup -ErrorAction SilentlyContinue | Stop-Process -Force
             Start-Sleep -Seconds 2
@@ -86,6 +110,7 @@ jobs:
           foreach ($f in @('python\python.exe', 'python\pythonw.exe')) { Write-Output "RESULT runtime $f : $(Test-Path (Join-Path $rt $f))" }
           Write-Output ("RESULT runtime dirs: " + ((Get-ChildItem $rt -ErrorAction SilentlyContinue | ForEach-Object Name) -join ', '))
           Write-Output ("RESULT version line: " + (Select-String -Path (Join-Path $inst 'Review\license.py') -Pattern '^VERSION' | ForEach-Object Line))
+          $cl = Join-Path $env:USERPROFILE '.local\bin\claude.exe'; Write-Output "RESULT claude code installed by installer: $(Test-Path $cl)"
           Write-Output ("RESULT shortcuts: " + ((Get-ChildItem ([Environment]::GetFolderPath('Desktop')) -Filter '*CutCake*' -ErrorAction SilentlyContinue | ForEach-Object Name) -join ', '))
           $ok = $false
           for ($i = 0; $i -lt 40; $i++) {
