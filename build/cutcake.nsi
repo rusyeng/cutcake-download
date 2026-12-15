@@ -142,7 +142,13 @@ Section "CutCake" SecMain
   WriteUninstaller "$INSTDIR\Uninstall CutCake.exe"
 
   DetailPrint "$(T_Finish)"
-  nsExec::ExecToLog 'powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "$INSTDIR\setup\post_install.ps1" -Dest "$INSTDIR" $1'
+  ; 설치 파일은 32비트 프로그램이라 그냥 powershell.exe 를 부르면 32비트가 뜹니다.
+  ; 그러면 Claude Code 설치가 거절되고 Program Files 의 Git 도 못 찾으므로 64비트를 직접 부릅니다.
+  StrCpy $2 "powershell.exe"
+  ${If} ${FileExists} "$WINDIR\sysnative\WindowsPowerShell\v1.0\powershell.exe"
+    StrCpy $2 "$WINDIR\sysnative\WindowsPowerShell\v1.0\powershell.exe"
+  ${EndIf}
+  nsExec::ExecToLog '"$2" -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "$INSTDIR\setup\post_install.ps1" -Dest "$INSTDIR" $1'
   Pop $0
 
   ; 바로가기
