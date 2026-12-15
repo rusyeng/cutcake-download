@@ -127,6 +127,24 @@ jobs:
             try { $r = Invoke-WebRequest ("http://127.0.0.1:8765" + $u) -UseBasicParsing -TimeoutSec 20; Write-Output ("RESULT GET $u : HTTP $($r.StatusCode) " + $r.Content.Substring(0, [Math]::Min(160, $r.Content.Length)).Replace("`n", ' ')) } catch { Write-Output "RESULT GET $u : FAILED $_" }
           }
           try { $r = Invoke-WebRequest 'http://127.0.0.1:8765/api/update' -Method Post -Body '{"action":"check"}' -ContentType 'application/json' -UseBasicParsing -TimeoutSec 40; Write-Output ("RESULT update check: " + $r.Content.Substring(0, [Math]::Min(200, $r.Content.Length))) } catch { Write-Output "RESULT update check: FAILED $_" }
+          # 자막 디자인 · 효과음 (v1.0.15~)
+          try { $r = Invoke-WebRequest 'http://127.0.0.1:8765/api/subdesigns' -UseBasicParsing -TimeoutSec 20; $d = $r.Content | ConvertFrom-Json; Write-Output "RESULT subdesigns: $($d.designs.Count) error=$($d.error)" } catch { Write-Output "RESULT subdesigns: FAILED $_" }
+          try { $r = Invoke-WebRequest 'http://127.0.0.1:8765/api/subdesign/preview?id=cinema' -UseBasicParsing -TimeoutSec 20; Write-Output "RESULT preview: HTTP $($r.StatusCode) $($r.RawContentLength) bytes" } catch { Write-Output "RESULT preview: FAILED $_" }
+          $sw = [Diagnostics.Stopwatch]::StartNew()
+          for ($i = 0; $i -lt 60; $i++) {
+            try { $d = (Invoke-WebRequest 'http://127.0.0.1:8765/api/sfx' -UseBasicParsing -TimeoutSec 20).Content | ConvertFrom-Json } catch { $d = $null }
+            if ($d -and ($d.ready -or $d.error)) { break }
+            Start-Sleep -Seconds 3
+          }
+          Write-Output "RESULT sfx: ready=$($d.ready) sounds=$($d.sounds.Count) error=$($d.error) after $([math]::Round($sw.Elapsed.TotalSeconds))s"
+          Write-Output ("RESULT sfx files: " + (Get-ChildItem (Join-Path $inst 'BGM\sfx\cutcake') -Filter *.wav -ErrorAction SilentlyContinue | Measure-Object).Count)
+          $py2 = Join-Path $rt 'python\python.exe'
+          $env:PYTHONUTF8 = '1'
+          Push-Location $inst
+          $o = & $py2 'Review\subtitle.py' render --design cinema --role title --text 'Our Wedding Day' --sub 'CutCake' --frame 1920x1080 --out 'Exports\cap\t\01.png' 2>&1
+          Pop-Location
+          Write-Output ("RESULT subtitle render: " + ($o | Out-String).Trim().Substring(0, [Math]::Min(260, ($o | Out-String).Trim().Length)))
+          Write-Output ("RESULT subtitle png: " + (Test-Path (Join-Path $inst 'Exports\cap\t\01.png')) + " fonts=" + (Get-ChildItem (Join-Path $inst '_build\fonts') -ErrorAction SilentlyContinue | Measure-Object).Count)
           $log = Join-Path $inst 'Review\logs'
           Get-ChildItem $log -ErrorAction SilentlyContinue | ForEach-Object { Write-Output "LOGFILE $($_.Name) $($_.Length)" }
           Get-ChildItem $inst -Filter '*.log' -Recurse -ErrorAction SilentlyContinue | Select-Object -First 3 | ForEach-Object { Write-Output "--- $($_.FullName)"; Get-Content $_.FullName -Tail 15 | ForEach-Object { Write-Output "LOG $_" } }
