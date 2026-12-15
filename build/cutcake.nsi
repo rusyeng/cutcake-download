@@ -2,7 +2,7 @@
 ; 관리자 권한 없이 사용자 폴더에 설치. 터미널 창은 뜨지 않음. /S 로 창 없이 설치(앱 안 업데이트용).
 Unicode true
 !ifndef VERSION
-  !define VERSION "1.0.8"
+  !define VERSION "1.0.14"
 !endif
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
@@ -12,8 +12,9 @@ Name "CutCake"
 OutFile "CutCake-Windows-Setup.exe"
 RequestExecutionLevel user
 InstallDir "$PROFILE\CutCake"
-SetCompressor /SOLID lzma
-SetCompressorDictSize 64
+; 통째(/SOLID) 압축은 쓰지 않는다: 그렇게 하면 실행하자마자 전체를 임시 폴더에 푸느라 1~3분 동안 창이 안 떠서 "아무 반응이 없다"로 보인다 (백신이 켜져 있으면 더 길다).
+SetCompressor lzma
+SetCompressorDictSize 32
 ShowInstDetails show
 BrandingText "CutCake ${VERSION}"
 VIProductVersion "${VERSION}.0"
