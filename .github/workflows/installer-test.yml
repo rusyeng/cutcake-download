@@ -1,0 +1,109 @@
+# 윈도우 설치 파일이 깨끗한 윈도우에서 실제로 뜨고 설치되는지 확인합니다 (손으로 돌리는 점검용).
+name: Installer test
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "릴리스 태그 (예: v1.0.13)"
+        required: true
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - name: Run the installer like a user
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          $ErrorActionPreference = 'Continue'
+          function Shot($name) {
+            try {
+              Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+              $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
+              $bmp = New-Object Drawing.Bitmap $b.Width, $b.Height
+              $g = [Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($b.Left, $b.Top, 0, 0, $bmp.Size)
+              $w = 900; $h = [int]($b.Height * $w / $b.Width)
+              $small = New-Object Drawing.Bitmap $bmp, $w, $h
+              $enc = [Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object MimeType -eq 'image/jpeg'
+              $ep = New-Object Drawing.Imaging.EncoderParameters 1
+              $ep.Param[0] = New-Object Drawing.Imaging.EncoderParameter ([Drawing.Imaging.Encoder]::Quality), 40L
+              $ms = New-Object IO.MemoryStream; $small.Save($ms, $enc, $ep)
+              $s = [Convert]::ToBase64String($ms.ToArray())
+              Write-Output "B64START $name"
+              for ($i = 0; $i -lt $s.Length; $i += 4000) { Write-Output ("B64 " + $s.Substring($i, [Math]::Min(4000, $s.Length - $i))) }
+              Write-Output "B64END $name"
+            } catch { Write-Output "SHOT FAILED $name : $_" }
+          }
+          function Texts($handle) {
+            try {
+              Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+              $el = [Windows.Automation.AutomationElement]::FromHandle($handle)
+              $all = $el.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition)
+              ($all | ForEach-Object { $_.Current.Name } | Where-Object { $_ } | Select-Object -First 25) -join ' | '
+            } catch { "UIA FAILED: $_" }
+          }
+          gh release download $env:TAG -p CutCake-Windows-Setup.exe -R $env:GITHUB_REPOSITORY
+          $exe = Join-Path $PWD 'CutCake-Windows-Setup.exe'
+          Write-Output "RESULT os: $((Get-CimInstance Win32_OperatingSystem).Caption) ui=$((Get-UICulture).Name)"
+          Write-Output "RESULT exe size: $((Get-Item $exe).Length) sha256: $((Get-FileHash $exe).Hash)"
+          try { Write-Output "RESULT defender realtime: $((Get-MpComputerStatus).RealTimeProtectionEnabled)" } catch { Write-Output "RESULT defender: unknown" }
+          $sig = Get-AuthenticodeSignature $exe; Write-Output "RESULT signature: $($sig.Status)"
+
+          foreach ($lang in @('default', 'korean')) {
+            # NSIS 는 /LANG 이 없어서, 한국어 화면은 UI 언어 값을 잠깐 바꿔 본다 (언어팩이 없으면 영어로 뜬다)
+            Write-Output "=== GUI start ($lang) ==="
+            $sw = [Diagnostics.Stopwatch]::StartNew()
+            $p = Start-Process $exe -PassThru
+            $seen = $false
+            for ($i = 0; $i -lt 240; $i++) {
+              Start-Sleep -Milliseconds 500; $p.Refresh()
+              if ($p.HasExited) { Write-Output "RESULT gui($lang): process exited code $($p.ExitCode) after $([math]::Round($sw.Elapsed.TotalSeconds,1))s"; break }
+              if ($p.MainWindowTitle) { $seen = $true; Write-Output "RESULT gui($lang): window '$($p.MainWindowTitle)' appeared after $([math]::Round($sw.Elapsed.TotalSeconds,1))s"; break }
+            }
+            if (-not $seen -and -not $p.HasExited) { Write-Output "RESULT gui($lang): NO WINDOW after $([math]::Round($sw.Elapsed.TotalSeconds,1))s, cpu=$($p.CPU) responding=$($p.Responding)" }
+            Start-Sleep -Seconds 2
+            Write-Output ("RESULT windows now: " + ((Get-Process | Where-Object MainWindowTitle | ForEach-Object { "$($_.Name)='$($_.MainWindowTitle)'" }) -join '; '))
+            if ($seen) { Write-Output ("RESULT texts($lang): " + (Texts $p.MainWindowHandle)) }
+            Shot "gui_$lang"
+            if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
+            Get-Process CutCake-Windows-Setup -ErrorAction SilentlyContinue | Stop-Process -Force
+            Start-Sleep -Seconds 2
+            if ($lang -eq 'default') { break }
+          }
+
+          Write-Output "=== silent install (/S) ==="
+          $sw = [Diagnostics.Stopwatch]::StartNew()
+          $p = Start-Process $exe -ArgumentList '/S' -PassThru
+          if (-not $p.WaitForExit(25 * 60 * 1000)) { Write-Output "RESULT install: STILL RUNNING after 25 min"; Stop-Process -Id $p.Id -Force }
+          else { Write-Output "RESULT install: exit code $($p.ExitCode) after $([math]::Round($sw.Elapsed.TotalSeconds))s" }
+          $inst = Join-Path $env:USERPROFILE 'CutCake'
+          foreach ($f in @('Review\server.py', 'Review\index.html', 'Review\license.py', 'CLAUDE.md', 'Start here.md')) { Write-Output "RESULT file $f : $(Test-Path (Join-Path $inst $f))" }
+          $rt = Join-Path $env:LOCALAPPDATA 'CutCake\runtime'
+          foreach ($f in @('python\python.exe', 'python\pythonw.exe')) { Write-Output "RESULT runtime $f : $(Test-Path (Join-Path $rt $f))" }
+          Write-Output ("RESULT runtime dirs: " + ((Get-ChildItem $rt -ErrorAction SilentlyContinue | ForEach-Object Name) -join ', '))
+          Write-Output ("RESULT version line: " + (Select-String -Path (Join-Path $inst 'Review\license.py') -Pattern '^VERSION' | ForEach-Object Line))
+          Write-Output ("RESULT shortcuts: " + ((Get-ChildItem ([Environment]::GetFolderPath('Desktop')) -Filter '*CutCake*' -ErrorAction SilentlyContinue | ForEach-Object Name) -join ', '))
+          $ok = $false
+          for ($i = 0; $i -lt 40; $i++) {
+            try { $r = Invoke-WebRequest 'http://127.0.0.1:8765/' -UseBasicParsing -TimeoutSec 5; Write-Output "RESULT review page: HTTP $($r.StatusCode), $($r.Content.Length) bytes, has menu=$($r.Content.Contains('menuPop')) after $($i*3)s"; $ok = $true; break } catch { Start-Sleep -Seconds 3 }
+          }
+          if (-not $ok) {
+            Write-Output "RESULT review page: NOT REACHABLE — starting the server by hand"
+            $py = Join-Path $rt 'python\python.exe'
+            $sp = Start-Process $py -ArgumentList "`"$inst\Review\server.py`"" -WorkingDirectory $inst -PassThru -RedirectStandardError err.txt -RedirectStandardOutput out.txt
+            Start-Sleep -Seconds 12
+            try { $r = Invoke-WebRequest 'http://127.0.0.1:8765/' -UseBasicParsing -TimeoutSec 8; Write-Output "RESULT review page (manual start): HTTP $($r.StatusCode)" } catch { Write-Output "RESULT review page (manual start): FAILED $_" }
+            Get-Content err.txt -Tail 30 -ErrorAction SilentlyContinue | ForEach-Object { Write-Output "ERR $_" }
+          }
+          foreach ($u in @('/setup', '/api/update', '/api/luts', '/api/agent', '/api/license')) {
+            try { $r = Invoke-WebRequest ("http://127.0.0.1:8765" + $u) -UseBasicParsing -TimeoutSec 20; Write-Output ("RESULT GET $u : HTTP $($r.StatusCode) " + $r.Content.Substring(0, [Math]::Min(160, $r.Content.Length)).Replace("`n", ' ')) } catch { Write-Output "RESULT GET $u : FAILED $_" }
+          }
+          try { $r = Invoke-WebRequest 'http://127.0.0.1:8765/api/update' -Method Post -Body '{"action":"check"}' -ContentType 'application/json' -UseBasicParsing -TimeoutSec 40; Write-Output ("RESULT update check: " + $r.Content.Substring(0, [Math]::Min(200, $r.Content.Length))) } catch { Write-Output "RESULT update check: FAILED $_" }
+          $log = Join-Path $inst 'Review\logs'
+          Get-ChildItem $log -ErrorAction SilentlyContinue | ForEach-Object { Write-Output "LOGFILE $($_.Name) $($_.Length)" }
+          Get-ChildItem $inst -Filter '*.log' -Recurse -ErrorAction SilentlyContinue | Select-Object -First 3 | ForEach-Object { Write-Output "--- $($_.FullName)"; Get-Content $_.FullName -Tail 15 | ForEach-Object { Write-Output "LOG $_" } }
+          Write-Output "=== done ==="
