@@ -1,4 +1,4 @@
-# 릴리스를 공개하면 윈도우 설치 파일(CutCake-Windows-Setup.exe)을 자동으로 만들어 붙입니다.
+# 릴리스를 공개하면 윈도우 설치 파일(CutCake-Windows-Setup.exe)과 같은 파일을 담은 zip 을 자동으로 만들어 붙입니다.
 # 재료: 그 릴리스의 CutCake-Windows-Update.zip(프로그램) + 기준 설치 파일의 런타임(파이썬·ffmpeg·Git)
 name: Windows installer
 on:
@@ -42,3 +42,6 @@ jobs:
           LANG=C.UTF-8 LC_ALL=C.UTF-8 makensis -V2 -DSALES -DVERSION="${TAG#v}" cutcake.nsi
           ls -la CutCake-Windows-Setup.exe
           gh release upload "$TAG" CutCake-Windows-Setup.exe --clobber
+          # 브라우저(엣지·크롬)가 처음 보는 .exe 다운로드를 막는 경우가 있어, 같은 설치 파일을 zip 으로도 올린다.
+          rm -f CutCake-Windows-Setup.zip && zip -q -j -0 CutCake-Windows-Setup.zip CutCake-Windows-Setup.exe
+          gh release upload "$TAG" CutCake-Windows-Setup.zip --clobber
