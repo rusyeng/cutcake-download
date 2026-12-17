@@ -148,6 +148,45 @@ jobs:
           $log = Join-Path $inst 'Review\logs'
           Get-ChildItem $log -ErrorAction SilentlyContinue | ForEach-Object { Write-Output "LOGFILE $($_.Name) $($_.Length)" }
           Get-ChildItem $inst -Filter '*.log' -Recurse -ErrorAction SilentlyContinue | Select-Object -First 3 | ForEach-Object { Write-Output "--- $($_.FullName)"; Get-Content $_.FullName -Tail 15 | ForEach-Object { Write-Output "LOG $_" } }
+          Write-Output "=== claude runner under pythonw (v1.1.7~) ==="
+          if (Test-Path (Join-Path $inst 'Review\claude_run.py')) {
+            $t = Join-Path $PWD 'crt'; New-Item -ItemType Directory -Force $t | Out-Null
+            @'
+          import sys, json
+          p = sys.stdin.read()
+          print(json.dumps({"type": "assistant", "message": {"content": [{"type": "text", "text": "got: " + p.strip()}]}}, ensure_ascii=False), flush=True)
+          print(json.dumps({"type": "rate_limit_event", "rate_limit_info": {"status": "allowed", "resetsAt": 4102444800, "rateLimitType": "five_hour", "unifiedWindows": {"five_hour": {"utilization": 0.25, "resetsAt": 4102444800}}}}), flush=True)
+          print("plain line", flush=True)
+          print(json.dumps({"type": "result", "is_error": False, "result": "끝"}, ensure_ascii=False), flush=True)
+          sys.exit(0 if "stream-json" in sys.argv else 3)
+          '@ | Set-Content -Encoding utf8 (Join-Path $t 'fake.py')
+            Set-Content -Encoding ascii (Join-Path $t 'fake.cmd') ("@`"" + (Join-Path $rt 'python\python.exe') + "`" `"" + (Join-Path $t 'fake.py') + "`" %*")
+            @'
+          import sys, subprocess, json, os
+          from pathlib import Path
+          inst, t = Path(sys.argv[1]), Path(sys.argv[2])
+          res = {"exe": sys.executable}
+          try:
+              sys.path.insert(0, str(inst / "Review"))
+              import platform_util as plat
+              (t / "prompt.txt").write_text("한글 프롬프트", "utf-8")
+              with open(t / "run.log", "ab") as log, open(t / "prompt.txt", "rb") as stdin:
+                  p = subprocess.Popen([sys.executable, str(inst / "Review" / "claude_run.py"), str(t / "fake.cmd"), "-p"], cwd=str(inst),
+                                       stdout=log, stderr=subprocess.STDOUT, stdin=stdin,
+                                       env={**os.environ, "PYTHONUTF8": "1", "CUTCAKE_RUN_LOG": str(t / "run.log")}, **plat.popen_kwargs())
+                  res["rc"] = p.wait(120)
+              res["log"] = (t / "run.log").read_text("utf-8", "replace").replace("\r", "").strip().split("\n")
+              u = inst / "Review" / "logs" / "usage_claude.json"
+              res["usage"] = json.loads(u.read_text("utf-8")).get("windows") if u.exists() else None
+          except Exception as e:
+              res["error"] = repr(e)
+          (t / "result.json").write_text(json.dumps(res, ensure_ascii=False), "utf-8")
+          '@ | Set-Content -Encoding utf8 (Join-Path $t 'driver.py')
+            $pw = Join-Path $rt 'python\pythonw.exe'
+            $p = Start-Process $pw -ArgumentList "`"$t\driver.py`" `"$inst`" `"$t`"" -PassThru
+            if (-not $p.WaitForExit(150000)) { Write-Output "RESULT claude runner: STILL RUNNING"; Stop-Process -Id $p.Id -Force }
+            if (Test-Path (Join-Path $t 'result.json')) { Write-Output ("RESULT claude runner: " + (Get-Content (Join-Path $t 'result.json') -Raw -Encoding utf8)) } else { Write-Output "RESULT claude runner: NO RESULT FILE" }
+          } else { Write-Output "RESULT claude runner: not in this version" }
           Write-Output "=== downloaded-from-internet mark test ==="
           $m = Join-Path $PWD 'marked.exe'; Copy-Item $exe $m
           Set-Content -Path $m -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3`r`nHostUrl=https://github.com/"
