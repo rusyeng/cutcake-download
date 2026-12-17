@@ -33,6 +33,7 @@ jobs:
           cat > "$SHIM" <<'EOF'
           #!/bin/bash
           all="$*"
+          echo "$(date +%H:%M:%S) ${all:0:60} ... last=${@: -1}" >> "$RUNNER_TEMP/shim.log"
           if [[ "$all" == *"giving up after"* ]]; then sleep 2; exit 0; fi
           if [[ "$all" == *"button returned"* ]]; then echo "${@: -1}"; exit 0; fi
           if [[ "$all" == *"display dialog"* ]]; then exit 0; fi
@@ -40,12 +41,23 @@ jobs:
           EOF
           chmod +x "$SHIM"
           export CUTCAKE_DEST="$HOME/CutCake"
+          LOGF="$HOME/Library/Logs/CutCake-install.log"
           START=$(date +%s)
-          RC=0; bash "dl/CutCake/Install CutCake.app/Contents/MacOS/CutCakeInstall" > install.log 2>&1 || RC=$?
-          echo "RESULT install: exit $RC after $(( $(date +%s) - START ))s"
-          tail -25 install.log || true
-          rm -f "$SHIM"
           set +e
+          zsh "dl/CutCake/Install CutCake.app/Contents/MacOS/CutCakeInstall" &
+          IPID=$!
+          for i in $(seq 1 150); do                      # 최대 25분 기다린다. 끝나지 않으면 어디서 멈췄는지 적고 넘어간다
+            grep -q "==== done" "$LOGF" 2>/dev/null && break
+            kill -0 $IPID 2>/dev/null || break
+            sleep 10
+          done
+          sleep 3
+          echo "RESULT install: done-marker=$(grep -c '==== done' "$LOGF" 2>/dev/null) after $(( $(date +%s) - START ))s, installer still running=$(kill -0 $IPID 2>/dev/null && echo YES || echo no)"
+          echo "--- install log"; tail -45 "$LOGF"
+          echo "--- dialogs answered"; cat "$RUNNER_TEMP/shim.log" 2>/dev/null | cut -c1-200 | tail -20
+          echo "--- processes"; ps -axo pid,ppid,etime,command | grep -i "cutcake\|osascript\|/usr/bin/open\|brew\|claude\|chrome --" | grep -v "grep\|Helper" | cut -c1-220 | head -20
+          kill $IPID 2>/dev/null
+          rm -f "$SHIM"
           D="$HOME/CutCake"
           for f in Review/server.py Review/render_edit.py Review/bin/CutCakeWindow CLAUDE.md _build/reels_venv/bin/python; do echo "RESULT file $f: $([ -e "$D/$f" ] && echo yes || echo NO)"; done
           echo "RESULT version: $(grep -m1 '^VERSION' "$D/Review/license.py")"
@@ -88,4 +100,4 @@ jobs:
         if: always()
         run: |
           tail -30 "$HOME/CutCake/Review/logs/server.log" 2>/dev/null || true
-          tail -40 install.log 2>/dev/null || true
+          tail -60 "$HOME/Library/Logs/CutCake-install.log" 2>/dev/null || true
