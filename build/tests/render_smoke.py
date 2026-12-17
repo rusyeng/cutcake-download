@@ -57,7 +57,8 @@ def make_media():
     res["rot"] = ff("-display_rotation", "90", "-i", RAW / "a.mp4", "-c", "copy", RAW / "rot.mp4")
     hl = None
     for enc in (["-c:v", "libx265", "-x265-params", "log-level=error"], ["-c:v", "hevc_videotoolbox"], ["-c:v", "libx264"]):
-        hl = ff("-f", "lavfi", "-i", "testsrc2=s=1280x720:r=30:d=3", "-pix_fmt", "yuv420p10le", *enc,
+        meta = [] if "libx264" in enc else ["-bsf:v", "hevc_metadata=colour_primaries=9:transfer_characteristics=18:matrix_coefficients=9"]
+        hl = ff("-f", "lavfi", "-i", "testsrc2=s=1280x720:r=30:d=3", "-pix_fmt", "yuv420p10le", *enc, *meta,
                 "-color_primaries", "bt2020", "-color_trc", "arib-std-b67", "-colorspace", "bt2020nc", RAW / "hlg.mov")
         if hl[0]:
             break
@@ -229,7 +230,9 @@ def main():
             cross = call("/api/feedback?video=x.mp4", {"Origin": "https://other.example", "Content-Type": "text/plain"}, b"{}")
             img = call("/api/videos", {"Sec-Fetch-Site": "cross-site"})
             same = call("/api/videos", {"Origin": base, "Sec-Fetch-Site": "same-origin"})
-            out("server guard", cross == 403 and img == 403 and same == 200, f"cross-site POST={cross} cross-site GET={img} same-origin GET={same}")
+            icon = call("/api/videos", {"Host": "cutcake.localhost:8765", "Origin": "http://cutcake.localhost:8765", "Sec-Fetch-Site": "same-origin"})
+            out("server guard", cross == 403 and img == 403 and same == 200 and icon == 200,
+                f"cross-site POST={cross} cross-site GET={img} same-origin GET={same} app-window(cutcake.localhost) GET={icon}")
     except Exception as ex:
         out("server guard", None, f"server not reachable: {ex}")
 
