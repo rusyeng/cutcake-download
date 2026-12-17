@@ -1,0 +1,48 @@
+name: mac-app
+# CutCake 전용 창(맥 앱 실행 파일)을 만들어, 릴리스의 CutCake-Mac.zip 안에 넣는다.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "넣을 릴리스 태그 (비우면 만들기만 한다)"
+        required: false
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          set -euo pipefail
+          cd build/macapp
+          swiftc -O -target arm64-apple-macos11 main.swift -o win_arm64
+          swiftc -O -target x86_64-apple-macos11 main.swift -o win_x86_64
+          lipo -create win_arm64 win_x86_64 -output CutCakeWindow
+          strip -x CutCakeWindow
+          codesign --force -s - CutCakeWindow
+          lipo -info CutCakeWindow
+          ls -la CutCakeWindow
+          shasum -a 256 CutCakeWindow
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CutCakeWindow
+          path: build/macapp/CutCakeWindow
+      - name: Put into the release zip
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        run: |
+          set -euo pipefail
+          if [ -z "${TAG:-}" ]; then echo "no tag: build only"; exit 0; fi
+          mkdir pack && cd pack
+          gh release download "$TAG" -p CutCake-Mac.zip
+          for d in "CutCake/Review/bin" "CutCake/Install CutCake.app/Contents/Resources/kit/Review/bin"; do
+            mkdir -p "$d"; cp ../build/macapp/CutCakeWindow "$d/CutCakeWindow"; chmod 755 "$d/CutCakeWindow"
+          done
+          zip -X -9 CutCake-Mac.zip "CutCake/Review/bin/CutCakeWindow" "CutCake/Install CutCake.app/Contents/Resources/kit/Review/bin/CutCakeWindow"
+          unzip -l CutCake-Mac.zip | grep CutCakeWindow
+          gh release upload "$TAG" CutCake-Mac.zip --clobber
