@@ -1,0 +1,15 @@
+{
+  "notices": [
+    {
+      "id": "sec-119",
+      "level": "error",
+      "max_version": "1.1.8",
+      "dismiss": false,
+      "ko": "보안 문제를 고친 1.1.9가 나왔습니다. 안전하게 쓰려면 업데이트 버튼을 눌러 주십시오.",
+      "en": "Version 1.1.9 fixes a security problem. Please press Update to stay safe.",
+      "link": "https://cutcakeai.com/guide#update",
+      "link_ko": "업데이트 방법",
+      "link_en": "How to update"
+    }
+  ]
+}
