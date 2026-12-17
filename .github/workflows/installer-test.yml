@@ -11,7 +11,7 @@ permissions:
 jobs:
   test:
     runs-on: windows-latest
-    timeout-minutes: 25
+    timeout-minutes: 40
     steps:
       - name: Run the installer like a user
         shell: pwsh
@@ -198,3 +198,27 @@ jobs:
           Get-Process | Where-Object { $_.Path -eq $m } | Stop-Process -Force -ErrorAction SilentlyContinue
           Stop-Job $j -ErrorAction SilentlyContinue
           Write-Output "=== done ==="
+      - name: Get the test script
+        if: always()
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: build/tests
+          path: repo
+      - name: Real render check (photos, LUT, HDR, portrait clips, sound, server guard)
+        if: always()
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $inst = Join-Path $env:USERPROFILE 'CutCake'
+          $rt = Join-Path $env:LOCALAPPDATA 'CutCake\runtime'
+          $py = Join-Path $rt 'python\python.exe'
+          $env:PATH = (Join-Path $rt 'ffmpeg\bin') + ';' + (Join-Path $rt 'python') + ';' + $env:PATH
+          $env:PYTHONUTF8 = '1'; $env:PYTHONIOENCODING = 'utf-8'
+          [Console]::OutputEncoding = [Text.Encoding]::UTF8
+          if (-not (Test-Path $py)) { Write-Output "RESULT smoke: python not found at $py"; exit 0 }
+          try { $r = Invoke-WebRequest 'http://127.0.0.1:8765/api/license' -UseBasicParsing -TimeoutSec 5; Write-Output "RESULT server before smoke: HTTP $($r.StatusCode)" } catch {
+            Write-Output "RESULT server before smoke: not running, starting it"
+            Start-Process (Join-Path $rt 'python\pythonw.exe') -ArgumentList 'Review\server.py' -WorkingDirectory $inst; Start-Sleep -Seconds 8
+          }
+          & $py (Join-Path $PWD 'repo\build\tests\render_smoke.py') $inst 2>&1 | ForEach-Object { "$_" }
+          Write-Output "=== smoke done ==="

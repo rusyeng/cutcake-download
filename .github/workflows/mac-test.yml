@@ -1,0 +1,91 @@
+# 맥에서 CutCake 를 처음 설치하고(대화 상자는 자동으로 누름) 실제 렌더·사진 현상·전용 창 앱을 점검합니다 (손으로 돌리는 점검용).
+name: Mac test
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "릴리스 태그 (예: v1.1.8)"
+        required: true
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: build/tests
+      - name: Download the Mac package
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p CutCake-Mac.zip -D dl
+          ls -la dl
+          cd dl && unzip -q CutCake-Mac.zip && ls CutCake | head -20
+          echo "RESULT zip window app: $(ls -la 'CutCake/Review/bin/CutCakeWindow' 2>/dev/null | awk '{print $5}') bytes; $(file -b 'CutCake/Review/bin/CutCakeWindow' 2>/dev/null | cut -c1-80)"
+          echo "RESULT os: $(sw_vers -productVersion) $(uname -m) lang=$(defaults read -g AppleLocale 2>/dev/null)"
+      - name: Install like a user (dialogs answered automatically)
+        run: |
+          # 설치 프로그램은 대화 상자(osascript)로 묻는다. 러너에는 누를 사람이 없으니 기본 버튼을 눌러 주는 대역을 PATH 맨 앞에 둔다
+          SHIM="$(brew --prefix)/bin/osascript"
+          cat > "$SHIM" <<'EOF'
+          #!/bin/bash
+          all="$*"
+          if [[ "$all" == *"giving up after"* ]]; then sleep 2; exit 0; fi
+          if [[ "$all" == *"button returned"* ]]; then echo "${@: -1}"; exit 0; fi
+          if [[ "$all" == *"display dialog"* ]]; then exit 0; fi
+          exec /usr/bin/osascript "$@"
+          EOF
+          chmod +x "$SHIM"
+          export CUTCAKE_DEST="$HOME/CutCake"
+          START=$(date +%s)
+          RC=0; bash "dl/CutCake/Install CutCake.app/Contents/MacOS/CutCakeInstall" > install.log 2>&1 || RC=$?
+          echo "RESULT install: exit $RC after $(( $(date +%s) - START ))s"
+          tail -25 install.log || true
+          rm -f "$SHIM"
+          set +e
+          D="$HOME/CutCake"
+          for f in Review/server.py Review/render_edit.py Review/bin/CutCakeWindow CLAUDE.md _build/reels_venv/bin/python; do echo "RESULT file $f: $([ -e "$D/$f" ] && echo yes || echo NO)"; done
+          echo "RESULT version: $(grep -m1 '^VERSION' "$D/Review/license.py")"
+          for i in 1 2 3 4 5 6 7 8 9 10; do curl -s -m 3 http://127.0.0.1:8765/api/license > lic.json && break; sleep 2; done
+          echo "RESULT review server: $(head -c 120 lic.json)"
+          for A in "$HOME/Applications/CutCake.app" "$HOME/Desktop/CutCake.app" "$D/CutCake.app"; do
+            X="$A/Contents/MacOS/CutCake"
+            echo "RESULT icon $A: $([ -x "$X" ] && file -b "$X" | cut -c1-60 || echo MISSING) root=$(cat "$A/Contents/Resources/root.txt" 2>/dev/null) id=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$A/Contents/Info.plist" 2>/dev/null)"
+          done
+          sleep 6
+          echo "RESULT window app running after install: $(pgrep -fl 'CutCake.app/Contents/MacOS/CutCake' | head -2 | tr '\n' ' ')"
+          pkill -f 'CutCake.app/Contents/MacOS/CutCake' || true
+          sleep 1
+          open -a "$HOME/Applications/CutCake.app" && sleep 6
+          echo "RESULT window app opens again: $(pgrep -fl 'CutCake.app/Contents/MacOS/CutCake' | head -1)"
+          screencapture -x shot.png 2>/dev/null && echo "RESULT screenshot: $(sips -g pixelWidth -g pixelHeight shot.png 2>/dev/null | tail -2 | tr '\n' ' ')" || true
+      - name: Real render check (render_smoke.py)
+        if: always()
+        run: |
+          set +e
+          D="$HOME/CutCake"
+          export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+          PYB="$D/_build/reels_venv/bin/python"; [ -x "$PYB" ] || PYB=python3
+          "$PYB" build/tests/render_smoke.py "$D" 2>&1
+      - name: Photos on a Mac (HEIC, RAW)
+        if: always()
+        run: |
+          D="$HOME/CutCake"; P="$D/RAW Footage/raw 테스트"; mkdir -p "$P"
+          export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+          ffmpeg -v error -y -f lavfi -i "testsrc2=s=1600x1200" -frames:v 1 "$P/base.jpg"
+          sips -s format heic "$P/base.jpg" --out "$P/iphone.heic" >/dev/null 2>&1 && echo "RESULT heic sample: made" || echo "RESULT heic sample: could not make"
+          rm -f "$P/base.jpg"
+          curl -fsSL -m 120 -o "$P/nikon.NEF" "https://github.com/letmaik/rawpy/raw/main/test/iss030e122639.NEF" || rm -f "$P/nikon.NEF"
+          curl -fsSL -m 120 -o "$P/canon.CR2" "https://github.com/letmaik/rawpy/raw/main/test/RAW_CANON_5DMARK2_PREPROD.CR2" || rm -f "$P/canon.CR2"
+          ls -la "$P"
+          set +e
+          cd "$D" && "$D/_build/reels_venv/bin/python" Review/photos.py "RAW Footage/raw 테스트" > "$RUNNER_TEMP/ph.json"; echo "RESULT photos.py (HEIC, RAW): $(head -c 900 "$RUNNER_TEMP/ph.json")"
+          for f in "$P/_photos/"*.jpg; do echo "RESULT developed $(basename "$f"): $(sips -g pixelWidth -g pixelHeight "$f" 2>/dev/null | tail -2 | tr '\n' ' ') mean=$(ffmpeg -v error -i "$f" -vf "scale=1:1:flags=area,format=gray" -f rawvideo - 2>/dev/null | od -An -tu1 | tr -d ' ')"; done
+      - name: Logs
+        if: always()
+        run: |
+          tail -30 "$HOME/CutCake/Review/logs/server.log" 2>/dev/null || true
+          tail -40 install.log 2>/dev/null || true
