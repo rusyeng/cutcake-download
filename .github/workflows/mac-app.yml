@@ -31,6 +31,16 @@ jobs:
         with:
           name: CutCakeWindow
           path: build/macapp/CutCakeWindow
+      - name: Keep a copy in the repo
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          set -euo pipefail
+          mkdir -p build/macapp/bin
+          cp build/macapp/CutCakeWindow build/macapp/bin/CutCakeWindow
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add build/macapp/bin/CutCakeWindow
+          git diff --cached --quiet || (git commit -m "Build CutCakeWindow" && git push)
       - name: Put into the release zip
         env:
           GH_TOKEN: ${{ github.token }}
@@ -46,3 +56,6 @@ jobs:
           zip -X -9 CutCake-Mac.zip "CutCake/Review/bin/CutCakeWindow" "CutCake/Install CutCake.app/Contents/Resources/kit/Review/bin/CutCakeWindow"
           unzip -l CutCake-Mac.zip | grep CutCakeWindow
           gh release upload "$TAG" CutCake-Mac.zip --clobber
+          # 앱 안 업데이트로 올라온 맥은 zip 안의 이 파일을 받지 못한다 → 새 서버가 따로 받아 가도록 낱개로도 올린다
+          cp ../build/macapp/CutCakeWindow CutCakeWindow-mac
+          gh release upload "$TAG" CutCakeWindow-mac --clobber
