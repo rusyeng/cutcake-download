@@ -79,14 +79,14 @@ jobs:
         run: |
           set +e
           D="$HOME/CutCake"
-          export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+          export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/CutCake/_build/tools/bin:$PATH"
           PYB="$D/_build/reels_venv/bin/python"; [ -x "$PYB" ] || PYB=python3
           "$PYB" build/tests/render_smoke.py "$D" 2>&1
       - name: Photos on a Mac (HEIC, RAW)
         if: always()
         run: |
           D="$HOME/CutCake"; P="$D/RAW Footage/raw 테스트"; mkdir -p "$P"
-          export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+          export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/CutCake/_build/tools/bin:$PATH"
           ffmpeg -v error -y -f lavfi -i "testsrc2=s=1600x1200" -frames:v 1 "$P/base.jpg"
           sips -s format heic "$P/base.jpg" --out "$P/iphone.heic" >/dev/null 2>&1 && echo "RESULT heic sample: made" || echo "RESULT heic sample: could not make"
           rm -f "$P/base.jpg"
