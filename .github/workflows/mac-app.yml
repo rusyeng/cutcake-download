@@ -58,6 +58,25 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add build/macapp/bin/CutCakeWindow
           git diff --cached --quiet || (git commit -m "Build CutCakeWindow" && git push)
+      - name: Join the package if it came in pieces
+        # 맥 묶음이 커서 조각(CutCake-Mac.zip.part-1, .part-2 … 와 CutCake-Mac.zip.sha256)으로 올린 경우, 하나로 합쳐 릴리스에 붙이고 조각은 지운다.
+        if: env.TAG != ''
+        run: |
+          set -euo pipefail
+          R="$GITHUB_REPOSITORY"
+          names="$(gh api "repos/$R/releases/tags/$TAG" --jq '.assets[].name')"
+          if ! grep -q '^CutCake-Mac\.zip\.part-' <<<"$names"; then echo "조각이 없습니다. 그대로 진행합니다."; exit 0; fi
+          P="$RUNNER_TEMP/parts"; mkdir -p "$P"
+          gh release download "$TAG" -R "$R" -p 'CutCake-Mac.zip.part-*' -p 'CutCake-Mac.zip.sha256' -D "$P"
+          ls -la "$P"
+          J="$RUNNER_TEMP/joined"; mkdir -p "$J"
+          cat $(ls "$P"/CutCake-Mac.zip.part-* | sort) > "$J/CutCake-Mac.zip"
+          WANT="$(tr -d ' \r\n' < "$P/CutCake-Mac.zip.sha256" | cut -c1-64)"
+          GOT="$(shasum -a 256 "$J/CutCake-Mac.zip" | cut -c1-64)"
+          if [ "$WANT" != "$GOT" ]; then echo "::error::합친 파일이 올린 것과 다릅니다 ($GOT)"; exit 1; fi
+          python3 -c "import zipfile,sys; z=zipfile.ZipFile(sys.argv[1]); bad=z.testzip(); print('zip 항목', len(z.namelist()), '깨진 항목', bad); sys.exit(1 if bad else 0)" "$J/CutCake-Mac.zip"
+          gh release upload "$TAG" -R "$R" "$J/CutCake-Mac.zip" --clobber
+          for f in "$P"/CutCake-Mac.zip.part-* "$P/CutCake-Mac.zip.sha256"; do gh release delete-asset "$TAG" "$(basename "$f")" -R "$R" -y; done
       - name: Signing available?
         id: sig
         env:
