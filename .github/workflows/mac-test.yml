@@ -6,8 +6,12 @@ on:
       tag:
         description: "릴리스 태그 (예: v1.1.8)"
         required: true
+      run_id:
+        description: "mac-app 시험 실행 번호 (넣으면 릴리스 대신 그 실행에 붙은 CutCake-Mac 을 점검한다)"
+        required: false
 permissions:
   contents: read
+  actions: read
 jobs:
   test:
     runs-on: macos-latest
@@ -20,11 +24,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}
+          RUN_ID: ${{ inputs.run_id }}
         run: |
-          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p CutCake-Mac.zip -D dl
+          if [ -n "$RUN_ID" ]; then gh run download "$RUN_ID" -R "$GITHUB_REPOSITORY" -n CutCake-Mac -D dl
+          else gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p CutCake-Mac.zip -D dl; fi
           ls -la dl
           cd dl && unzip -q CutCake-Mac.zip && ls CutCake | head -20
           echo "RESULT zip window app: $(ls -la 'CutCake/Review/bin/CutCakeWindow' 2>/dev/null | awk '{print $5}') bytes; $(file -b 'CutCake/Review/bin/CutCakeWindow' 2>/dev/null | cut -c1-80)"
+          echo "RESULT installer signature: $(spctl -a -vv -t exec 'CutCake/Install CutCake.app' 2>&1 | tr '\n' ' ' | cut -c1-200)"
+          echo "RESULT window signature: $(codesign -dv --verbose=2 'CutCake/Review/bin/CutCakeWindow' 2>&1 | grep -E 'Authority=Developer ID App|flags' | tr '\n' ' ' | cut -c1-200)"
           echo "RESULT os: $(sw_vers -productVersion) $(uname -m) lang=$(defaults read -g AppleLocale 2>/dev/null)"
       - name: Install like a user (dialogs answered automatically)
         run: |
