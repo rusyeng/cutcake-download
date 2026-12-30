@@ -1,5 +1,11 @@
 name: mac-app
-# CutCake 전용 창(맥 앱 실행 파일)을 만들어, 릴리스의 CutCake-Mac.zip 안에 넣는다.
+# CutCake 전용 창(맥 앱 실행 파일)을 만들어 릴리스의 CutCake-Mac.zip 안에 넣는다.
+# 서명용 비밀값이 있으면 애플 개발자 인증서로 서명하고 공증(애플 검사)까지 받아, 처음 여는 사람에게 "확인되지 않은 개발자" 경고가 뜨지 않게 한다.
+# 비밀값(저장소 Settings → Secrets and variables → Actions). 없으면 예전처럼 서명 없이 만든다.
+#   MAC_CERT_P12_BASE64  'Developer ID Application' 인증서를 .p12 로 내보낸 파일의 base64
+#   MAC_CERT_PASSWORD    그 .p12 를 내보낼 때 정한 암호
+#   APPLE_ID             애플 개발자 계정 이메일
+#   APPLE_APP_PASSWORD   account.apple.com 에서 만든 앱 암호 (공증용)
 on:
   release:
     types: [published]
@@ -8,11 +14,22 @@ on:
       tag:
         description: "넣을 릴리스 태그 (비우면 만들기만 한다)"
         required: false
+      test_only:
+        description: "시험만: 릴리스 파일은 바꾸지 않고 결과 zip 을 이 실행에 붙인다"
+        type: boolean
+        default: false
 permissions:
   contents: write
+env:
+  TEAM_ID: DWB5AR3V4N
 jobs:
   build:
     runs-on: macos-latest
+    timeout-minutes: 75
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      TEST_ONLY: ${{ inputs.test_only || false }}
     steps:
       - uses: actions/checkout@v4
       - name: Build
@@ -32,7 +49,7 @@ jobs:
           name: CutCakeWindow
           path: build/macapp/CutCakeWindow
       - name: Keep a copy in the repo
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' && !inputs.test_only
         run: |
           set -euo pipefail
           mkdir -p build/macapp/bin
@@ -41,21 +58,144 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add build/macapp/bin/CutCakeWindow
           git diff --cached --quiet || (git commit -m "Build CutCakeWindow" && git push)
-      - name: Put into the release zip
+      - name: Signing available?
+        id: sig
         env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+          MAC_CERT_P12_BASE64: ${{ secrets.MAC_CERT_P12_BASE64 != '' && 'yes' || '' }}
+          MAC_CERT_PASSWORD: ${{ secrets.MAC_CERT_PASSWORD != '' && 'yes' || '' }}
+          APPLE_ID: ${{ secrets.APPLE_ID != '' && 'yes' || '' }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD != '' && 'yes' || '' }}
+        run: |
+          missing=""
+          for n in MAC_CERT_P12_BASE64 MAC_CERT_PASSWORD APPLE_ID APPLE_APP_PASSWORD; do [ -n "${!n}" ] || missing="$missing $n"; done
+          # 일부만 넣은 채로 게시되면 서명 없는 파일이 조용히 나간다 → 일부만 있으면 멈춘다
+          if [ -n "$missing" ] && [ "$missing" != " MAC_CERT_P12_BASE64 MAC_CERT_PASSWORD APPLE_ID APPLE_APP_PASSWORD" ]; then echo "::error::서명용 비밀값이 일부만 있습니다. 없는 값:$missing"; exit 1; fi
+          if [ -z "$missing" ]; then echo "on=true" >> "$GITHUB_OUTPUT"; echo "서명과 공증을 합니다."
+          else echo "on=false" >> "$GITHUB_OUTPUT"; echo "::warning::서명용 비밀값이 없어 서명 없이 만듭니다. 없는 값:$missing"; fi
+      - name: Import certificate
+        if: steps.sig.outputs.on == 'true'
+        env:
+          MAC_CERT_P12_BASE64: ${{ secrets.MAC_CERT_P12_BASE64 }}
+          MAC_CERT_PASSWORD: ${{ secrets.MAC_CERT_PASSWORD }}
+        run: |
+          set -euo pipefail
+          KC="$RUNNER_TEMP/sign.keychain-db"; KP="$(uuidgen)"
+          printf '%s' "$MAC_CERT_P12_BASE64" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$KP" "$KC"
+          security set-keychain-settings -lut 21600 "$KC"
+          security unlock-keychain -p "$KP" "$KC"
+          security import "$RUNNER_TEMP/cert.p12" -P "$MAC_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$KC"
+          rm -f "$RUNNER_TEMP/cert.p12"
+          security set-key-partition-list -S apple-tool:,apple: -k "$KP" "$KC" > /dev/null
+          security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
+          IDENT="$(security find-identity -v -p codesigning "$KC" | grep "Developer ID Application" | head -1 | awk '{print $2}')"
+          [ -n "$IDENT" ] || { echo "::error::Developer ID Application 인증서(개인 키 포함)를 찾지 못했습니다. 키체인의 My Certificates 에서 .p12 로 다시 내보내 주십시오."; exit 1; }
+          echo "IDENT=$IDENT" >> "$GITHUB_ENV"; echo "KC=$KC" >> "$GITHUB_ENV"
+          security find-identity -v -p codesigning "$KC" | sed 's/[0-9A-F]\{40\}/<지문>/'
+      - name: Sign the window program
+        if: steps.sig.outputs.on == 'true'
+        run: |
+          set -euo pipefail
+          cd build/macapp
+          codesign --force --options runtime --timestamp --keychain "$KC" --sign "$IDENT" CutCakeWindow
+          codesign --verify --strict --verbose=2 CutCakeWindow
+          codesign -dv --verbose=2 CutCakeWindow 2>&1 | grep -E "Authority=Developer|TeamIdentifier|Timestamp|flags"
+      - name: Put into the release zip (no signing)
+        if: steps.sig.outputs.on != 'true'
         run: |
           set -euo pipefail
           if [ -z "${TAG:-}" ]; then echo "no tag: build only"; exit 0; fi
           mkdir pack && cd pack
-          gh release download "$TAG" -p CutCake-Mac.zip
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p CutCake-Mac.zip
           for d in "CutCake/Review/bin" "CutCake/Install CutCake.app/Contents/Resources/kit/Review/bin"; do
             mkdir -p "$d"; cp ../build/macapp/CutCakeWindow "$d/CutCakeWindow"; chmod 755 "$d/CutCakeWindow"
           done
           zip -X -9 CutCake-Mac.zip "CutCake/Review/bin/CutCakeWindow" "CutCake/Install CutCake.app/Contents/Resources/kit/Review/bin/CutCakeWindow"
           unzip -l CutCake-Mac.zip | grep CutCakeWindow
-          gh release upload "$TAG" CutCake-Mac.zip --clobber
+          cp CutCake-Mac.zip "$RUNNER_TEMP/CutCake-Mac.zip"
+          cp ../build/macapp/CutCakeWindow "$RUNNER_TEMP/CutCakeWindow-mac"
+      - name: Sign the package
+        if: steps.sig.outputs.on == 'true'
+        run: |
+          set -euo pipefail
+          if [ -z "${TAG:-}" ]; then echo "no tag: build only"; exit 0; fi
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p CutCake-Mac.zip -O "$RUNNER_TEMP/in.zip"
+          shasum -a 256 "$RUNNER_TEMP/in.zip"
+          W="$RUNNER_TEMP/work"; python3 build/maczip.py unpack "$RUNNER_TEMP/in.zip" "$W"
+          APP="$W/CutCake/Install CutCake.app"
+          for d in "$W/CutCake/Review/bin" "$APP/Contents/Resources/kit/Review/bin"; do
+            mkdir -p "$d"; cp build/macapp/CutCakeWindow "$d/CutCakeWindow"; chmod 755 "$d/CutCakeWindow"
+          done
+          # 예전 묶음: MacOS 폴더의 보조 스크립트는 따로 서명해야 해서 자료 폴더로 옮긴다 (새 묶음은 이미 거기 있다)
+          if [ -f "$APP/Contents/MacOS/askpass" ]; then mv "$APP/Contents/MacOS/askpass" "$APP/Contents/Resources/askpass"; fi
+          rm -rf "$APP/Contents/_CodeSignature" "$APP/Contents/CodeResources"
+          xattr -cr "$W/CutCake"
+          codesign --force --options runtime --timestamp --keychain "$KC" --sign "$IDENT" "$APP"
+          codesign --verify --strict --verbose=2 "$APP"
+          codesign -dv --verbose=2 "$APP" 2>&1 | grep -E "Authority=Developer|TeamIdentifier|Timestamp|flags"
+      - name: Notarize and staple
+        if: steps.sig.outputs.on == 'true'
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "${TAG:-}" ]; then exit 0; fi
+          W="$RUNNER_TEMP/work"; APP="$W/CutCake/Install CutCake.app"
+          ditto -c -k --keepParent "$W/CutCake" "$RUNNER_TEMP/notary-in.zip"
+          xcrun notarytool submit "$RUNNER_TEMP/notary-in.zip" --apple-id "$APPLE_ID" --team-id "$TEAM_ID" --password "$APPLE_APP_PASSWORD" --wait --timeout 45m --output-format json > "$RUNNER_TEMP/notary.json" || true
+          python3 - "$RUNNER_TEMP/notary.json" <<'PY'
+          import json, sys
+          try: d = json.load(open(sys.argv[1]))
+          except Exception: d = {}
+          print("공증 결과:", d.get("status"), d.get("id"), d.get("message") or "")
+          open(sys.argv[1] + ".id", "w").write(d.get("id") or "")
+          sys.exit(0 if d.get("status") == "Accepted" else 1)
+          PY
+          xcrun stapler staple "$APP"
+          xcrun stapler validate "$APP"
+          spctl -a -vv -t exec "$APP"
+      - name: Notary log (on failure)
+        if: failure() && steps.sig.outputs.on == 'true'
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          ID="$(cat "$RUNNER_TEMP/notary.json.id" 2>/dev/null || true)"
+          if [ -n "$ID" ]; then xcrun notarytool log "$ID" --apple-id "$APPLE_ID" --team-id "$TEAM_ID" --password "$APPLE_APP_PASSWORD" || true; fi
+      - name: Repack and check
+        if: steps.sig.outputs.on == 'true'
+        run: |
+          set -euo pipefail
+          if [ -z "${TAG:-}" ]; then exit 0; fi
+          python3 build/maczip.py pack "$RUNNER_TEMP/work" "$RUNNER_TEMP/CutCake-Mac.zip"
+          # 사용자가 받는 그대로 풀어서 다시 확인한다 (파이썬 풀기 = 프로그램 안 업데이트, ditto = 맥의 압축 풀기)
+          python3 build/maczip.py unpack "$RUNNER_TEMP/CutCake-Mac.zip" "$RUNNER_TEMP/check1"
+          ditto -x -k "$RUNNER_TEMP/CutCake-Mac.zip" "$RUNNER_TEMP/check2"
+          for d in check1 check2; do
+            A="$RUNNER_TEMP/$d/CutCake/Install CutCake.app"
+            codesign --verify --strict --verbose=2 "$A"
+            xcrun stapler validate "$A"
+            spctl -a -vv -t exec "$A"
+            codesign --verify --strict --verbose=2 "$RUNNER_TEMP/$d/CutCake/Review/bin/CutCakeWindow"
+          done
+          python3 build/maczip.py compare "$RUNNER_TEMP/in.zip" "$RUNNER_TEMP/CutCake-Mac.zip"
+          cp build/macapp/CutCakeWindow "$RUNNER_TEMP/CutCakeWindow-mac"
+          shasum -a 256 "$RUNNER_TEMP/CutCake-Mac.zip" "$RUNNER_TEMP/CutCakeWindow-mac"
+      - name: Attach the package to this run
+        if: env.TAG != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: CutCake-Mac
+          path: ${{ runner.temp }}/CutCake-Mac.zip
+          retention-days: 7
+      - name: Upload to the release
+        if: env.TAG != '' && env.TEST_ONLY != 'true'
+        run: |
+          set -euo pipefail
+          gh release upload "$TAG" -R "$GITHUB_REPOSITORY" "$RUNNER_TEMP/CutCake-Mac.zip" --clobber
           # 앱 안 업데이트로 올라온 맥은 zip 안의 이 파일을 받지 못한다 → 새 서버가 따로 받아 가도록 낱개로도 올린다
-          cp ../build/macapp/CutCakeWindow CutCakeWindow-mac
-          gh release upload "$TAG" CutCakeWindow-mac --clobber
+          gh release upload "$TAG" -R "$GITHUB_REPOSITORY" "$RUNNER_TEMP/CutCakeWindow-mac" --clobber
+      - name: Remove keychain
+        if: always()
+        run: security delete-keychain "$RUNNER_TEMP/sign.keychain-db" 2>/dev/null || true
