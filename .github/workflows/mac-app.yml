@@ -75,6 +75,8 @@ jobs:
           GOT="$(shasum -a 256 "$J/CutCake-Mac.zip" | cut -c1-64)"
           if [ "$WANT" != "$GOT" ]; then echo "::error::합친 파일이 올린 것과 다릅니다 ($GOT)"; exit 1; fi
           python3 -c "import zipfile,sys; z=zipfile.ZipFile(sys.argv[1]); bad=z.testzip(); print('zip 항목', len(z.namelist()), '깨진 항목', bad); sys.exit(1 if bad else 0)" "$J/CutCake-Mac.zip"
+          # 시험 실행: 합친 파일을 릴리스에 올리지 않고(지금 받는 파일을 건드리지 않고) 이 실행 안에서만 쓴다. 조각도 그대로 둔다.
+          if [ "${TEST_ONLY:-}" = "true" ]; then cp "$J/CutCake-Mac.zip" "$RUNNER_TEMP/in.zip"; echo "JOINED=1" >> "$GITHUB_ENV"; echo "시험 실행: 합친 파일은 이 실행 안에서만 씁니다."; exit 0; fi
           gh release upload "$TAG" -R "$R" "$J/CutCake-Mac.zip" --clobber
           for f in "$P"/CutCake-Mac.zip.part-* "$P/CutCake-Mac.zip.sha256"; do gh release delete-asset "$TAG" "$(basename "$f")" -R "$R" -y; done
       - name: Signing available?
@@ -138,7 +140,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "${TAG:-}" ]; then echo "no tag: build only"; exit 0; fi
-          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p CutCake-Mac.zip -O "$RUNNER_TEMP/in.zip"
+          if [ "${JOINED:-}" != "1" ]; then gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p CutCake-Mac.zip -O "$RUNNER_TEMP/in.zip"; fi
           shasum -a 256 "$RUNNER_TEMP/in.zip"
           W="$RUNNER_TEMP/work"; python3 build/maczip.py unpack "$RUNNER_TEMP/in.zip" "$W"
           APP="$W/CutCake/Install CutCake.app"
@@ -147,6 +149,9 @@ jobs:
           done
           # 예전 묶음: MacOS 폴더의 보조 스크립트는 따로 서명해야 해서 자료 폴더로 옮긴다 (새 묶음은 이미 거기 있다)
           if [ -f "$APP/Contents/MacOS/askpass" ]; then mv "$APP/Contents/MacOS/askpass" "$APP/Contents/Resources/askpass"; fi
+          # 앱 안에 영문이 아닌 이름의 파일이 있으면 멈춘다.
+          # 파인더의 압축 풀기는 한글 이름을 다른 꼴(NFD)로 적어서, 서명에 적힌 이름과 달라지고 맥이 "손상됨"으로 막는다.
+          if LC_ALL=C find "$APP" | LC_ALL=C grep '[^ -~]'; then echo "::error::설치 앱 안에 영문이 아닌 이름의 파일이 있습니다. 묶음을 만들 때 named/ 로 옮겨야 합니다."; exit 1; fi
           rm -rf "$APP/Contents/_CodeSignature" "$APP/Contents/CodeResources"
           xattr -cr "$W/CutCake"
           codesign --force --options runtime --timestamp --keychain "$KC" --sign "$IDENT" "$APP"
@@ -191,7 +196,16 @@ jobs:
           # 사용자가 받는 그대로 풀어서 다시 확인한다 (파이썬 풀기 = 프로그램 안 업데이트, ditto = 맥의 압축 풀기)
           python3 build/maczip.py unpack "$RUNNER_TEMP/CutCake-Mac.zip" "$RUNNER_TEMP/check1"
           ditto -x -k "$RUNNER_TEMP/CutCake-Mac.zip" "$RUNNER_TEMP/check2"
-          for d in check1 check2; do
+          # 사람이 받는 그대로: 브라우저로 받은 표시(격리)를 붙이고 파인더의 압축 풀기(Archive Utility)로 푼다
+          F="$RUNNER_TEMP/check3"; mkdir -p "$F"; cp "$RUNNER_TEMP/CutCake-Mac.zip" "$F/CutCake-Mac.zip"
+          xattr -w com.apple.quarantine "0083;$(printf '%x' "$(date +%s)");Chrome;$(uuidgen)" "$F/CutCake-Mac.zip"
+          open -a "Archive Utility" "$F/CutCake-Mac.zip"
+          for i in $(seq 1 60); do if [ -d "$F/CutCake/Install CutCake.app/Contents" ] && ! pgrep -q "Archive Utility"; then break; fi; sleep 2; done
+          sleep 3; pkill "Archive Utility" 2>/dev/null || true
+          [ -d "$F/CutCake/Install CutCake.app/Contents/_CodeSignature" ] || { echo "::error::파인더 방식으로 풀지 못했습니다"; ls -la "$F"; exit 1; }
+          xattr -p com.apple.quarantine "$F/CutCake/Install CutCake.app" | cut -c1-30 || echo "(격리 표시가 옮겨 붙지 않았습니다)"
+          for d in check1 check2 check3; do
+            echo "=== $d"
             A="$RUNNER_TEMP/$d/CutCake/Install CutCake.app"
             codesign --verify --strict --verbose=2 "$A"
             xcrun stapler validate "$A"
