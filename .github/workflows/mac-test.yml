@@ -13,6 +13,10 @@ on:
         description: "true 면 받은 파일 열림 점검만 하고 설치 점검은 건너뛴다"
         required: false
         default: "false"
+      dmg:
+        description: "true 면 dmg(CutCake 앱 하나)를 점검한다: 열림, 응용 프로그램 폴더로 옮기기, 처음 실행 준비"
+        required: false
+        default: "false"
       runner:
         description: "맥 러너 (예: macos-latest, macos-15, macos-26)"
         required: false
@@ -33,7 +37,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}
           RUN_ID: ${{ inputs.run_id }}
+          DMG: ${{ inputs.dmg }}
         run: |
+          if [ "$DMG" = "true" ]; then
+            if [ -n "$RUN_ID" ]; then gh run download "$RUN_ID" -R "$GITHUB_REPOSITORY" -n CutCake-dmg -D dl
+            else gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p CutCake.dmg -D dl; fi
+            ls -la dl
+            echo "RESULT dmg: $(ls -la dl/CutCake.dmg | awk '{print $5}') bytes"
+            echo "RESULT os: $(sw_vers -productVersion) $(uname -m) lang=$(defaults read -g AppleLocale 2>/dev/null)"
+            exit 0
+          fi
           if [ -n "$RUN_ID" ]; then gh run download "$RUN_ID" -R "$GITHUB_REPOSITORY" -n CutCake-Mac -D dl
           else gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p CutCake-Mac.zip -D dl; fi
           ls -la dl
@@ -43,6 +56,7 @@ jobs:
           echo "RESULT window signature: $(codesign -dv --verbose=2 'CutCake/Review/bin/CutCakeWindow' 2>&1 | grep -E 'Authority=Developer ID App|flags' | tr '\n' ' ' | cut -c1-200)"
           echo "RESULT os: $(sw_vers -productVersion) $(uname -m) lang=$(defaults read -g AppleLocale 2>/dev/null)"
       - name: Open like a person who downloaded it (Finder unpack, quarantine, Gatekeeper)
+        if: inputs.dmg != 'true'
         # 사람이 브라우저로 받아 파인더에서 압축을 푼 것과 같은 상태를 만들어, 맥이 설치 앱을 열어 주는지 본다.
         # (unzip·ditto 로 푼 것만 보면 놓친다: 파인더의 압축 풀기는 한글 파일 이름을 다른 꼴로 적는다)
         run: |
@@ -108,7 +122,7 @@ jobs:
           if [ $FAIL -ne 0 ]; then echo "::error::받아서 푼 설치 앱을 맥이 열어 주지 않습니다 (서명 깨짐)"; exit 1; fi
           echo "RESULT download check: OK"
       - name: Install like a user (dialogs answered automatically)
-        if: inputs.check_only != 'true'
+        if: inputs.check_only != 'true' && inputs.dmg != 'true'
         run: |
           # 설치 프로그램은 대화 상자(osascript)로 묻는다. 러너에는 누를 사람이 없으니 기본 버튼을 눌러 주는 대역을 PATH 맨 앞에 둔다
           SHIM="$(brew --prefix)/bin/osascript"
@@ -158,6 +172,118 @@ jobs:
           open -a "$HOME/Applications/CutCake.app" && sleep 6
           echo "RESULT window app opens again: $(pgrep -fl 'CutCake.app/Contents/MacOS/CutCake' | head -1)"
           screencapture -x shot.png 2>/dev/null && echo "RESULT screenshot: $(sips -g pixelWidth -g pixelHeight shot.png 2>/dev/null | tail -2 | tr '\n' ' ')" || true
+      - name: "dmg: open like a person who downloaded it"
+        if: inputs.dmg == 'true'
+        run: |
+          set +e
+          FAIL=0
+          F="$RUNNER_TEMP/dmgq"; mkdir -p "$F"; cp dl/CutCake.dmg "$F/CutCake.dmg"
+          xattr -w com.apple.quarantine "0083;$(printf '%x' "$(date +%s)");Chrome;$(uuidgen)" "$F/CutCake.dmg"
+          spctl -a -vv -t open --context context:primary-signature "$F/CutCake.dmg" > "$RUNNER_TEMP/sp.txt" 2>&1; s=$?
+          echo "RESULT dmg gatekeeper: exit $s · $(tr '\n' ' ' < "$RUNNER_TEMP/sp.txt" | cut -c1-220)"; [ $s -eq 0 ] || FAIL=1
+          echo "RESULT dmg staple: $(xcrun stapler validate "$F/CutCake.dmg" 2>&1 | tail -1 | cut -c1-120)"
+          hdiutil attach -nobrowse -readonly "$F/CutCake.dmg" > "$RUNNER_TEMP/attach.txt" 2>&1; echo "RESULT dmg mount: exit $? · $(tail -1 "$RUNNER_TEMP/attach.txt" | tr '\t' ' ' | cut -c1-120)"
+          V="/Volumes/CutCake"; A="$V/CutCake.app"
+          echo "RESULT dmg contents: $(ls "$V" | tr '\n' '|') · Applications link → $(readlink "$V/Applications")"
+          echo "RESULT app quarantine mark: $(xattr -p com.apple.quarantine "$A" 2>&1 | cut -c1-40)"
+          echo "RESULT app non-ASCII names: $(LC_ALL=C find "$A" | LC_ALL=C grep -c '[^ -~]')"
+          codesign --verify --deep --strict --verbose=2 "$A" > "$RUNNER_TEMP/cs.txt" 2>&1; c=$?
+          echo "RESULT app codesign verify: exit $c · $(tail -2 "$RUNNER_TEMP/cs.txt" | tr '\n' ' ' | cut -c1-240)"
+          spctl -a -vv -t exec "$A" > "$RUNNER_TEMP/sp.txt" 2>&1; s=$?
+          echo "RESULT app gatekeeper: exit $s · $(tr '\n' ' ' < "$RUNNER_TEMP/sp.txt" | cut -c1-220)"
+          echo "RESULT app staple: $(xcrun stapler validate "$A" 2>&1 | tail -1 | cut -c1-120)"
+          echo "RESULT app info: $(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' -c 'Print :CFBundleShortVersionString' "$A/Contents/Info.plist" 2>&1 | tr '\n' ' ') · $(file -b "$A/Contents/MacOS/CutCake" | cut -c1-70) · kit $(ls -la "$A/Contents/Resources/kit.zip" | awk '{print $5}') bytes"
+          [ $c -eq 0 ] && [ $s -eq 0 ] || FAIL=1
+          echo "=========== 실제로 열어 보기 (받은 표시가 붙은 채, dmg 안에서)"
+          cat > "$RUNNER_TEMP/ocr.swift" <<'SW'
+          import Vision
+          import AppKit
+          let url = URL(fileURLWithPath: CommandLine.arguments[1])
+          guard let img = NSImage(contentsOf: url), let cg = img.cgImage(forProposedRect: nil, context: nil, hints: nil) else { print("NO IMAGE"); exit(1) }
+          let req = VNRecognizeTextRequest()
+          req.recognitionLevel = .accurate
+          req.recognitionLanguages = ["en-US", "ko-KR"]
+          try VNImageRequestHandler(cgImage: cg, options: [:]).perform([req])
+          for o in req.results ?? [] { if let t = o.topCandidates(1).first { print(t.string) } }
+          SW
+          ( open "$A" > "$RUNNER_TEMP/open.txt" 2>&1 & )
+          sleep 15
+          screencapture -x "$RUNNER_TEMP/launch.png" 2>/dev/null
+          swift "$RUNNER_TEMP/ocr.swift" "$RUNNER_TEMP/launch.png" > "$RUNNER_TEMP/launch.txt" 2>/dev/null
+          TXT="$(tr '\n' ' ' < "$RUNNER_TEMP/launch.txt")"
+          echo "RESULT launch screen: $(wc -l < "$RUNNER_TEMP/launch.txt" | tr -d ' ') lines read · $(grep -i "cutcake\|damaged\|trash\|internet\|verify\|malware\|applications\|손상\|휴지통\|응용" "$RUNNER_TEMP/launch.txt" | tr '\n' '|' | cut -c1-500)"
+          case "$TXT" in *damaged*|*Damaged*|*"손상"*|*"Move to Trash"*) echo "RESULT launch verdict: DAMAGED dialog"; FAIL=1 ;; *) echo "RESULT launch verdict: no damaged dialog" ;; esac
+          pkill -x open 2>/dev/null; pkill -f "CutCake.app/Contents/MacOS/CutCake" 2>/dev/null; pkill CoreServicesUIAgent 2>/dev/null
+          sleep 2
+          hdiutil detach "$V" >/dev/null 2>&1 || hdiutil detach -force "$V" >/dev/null 2>&1
+          if [ $FAIL -ne 0 ]; then echo "::error::받은 dmg 의 CutCake 앱을 맥이 열어 주지 않습니다"; exit 1; fi
+          echo "RESULT dmg download check: OK"
+      - name: "dmg: move to Applications and first run (dialogs answered automatically)"
+        if: inputs.dmg == 'true' && inputs.check_only != 'true'
+        run: |
+          set +e
+          # 처음 실행 준비는 대화 상자(osascript)로 묻는다. 러너에는 누를 사람이 없으니 기본 버튼을 눌러 주는 대역을 PATH 맨 앞에 둔다
+          SHIM="$(brew --prefix)/bin/osascript"
+          cat > "$SHIM" <<'EOF'
+          #!/bin/bash
+          all="$*"
+          echo "$(date +%H:%M:%S) ${all:0:60} ... last=${@: -1}" >> "$RUNNER_TEMP/shim.log"
+          if [[ "$all" == *"giving up after"* ]]; then sleep 2; exit 0; fi
+          if [[ "$all" == *"button returned"* ]]; then echo "${@: -1}"; exit 0; fi
+          if [[ "$all" == *"display dialog"* ]]; then exit 0; fi
+          exec /usr/bin/osascript "$@"
+          EOF
+          sed -i '' "s#\$RUNNER_TEMP#$RUNNER_TEMP#" "$SHIM"; chmod +x "$SHIM"
+          cat > "$RUNNER_TEMP/ocr.swift" <<'SW'
+          import Vision
+          import AppKit
+          let url = URL(fileURLWithPath: CommandLine.arguments[1])
+          guard let img = NSImage(contentsOf: url), let cg = img.cgImage(forProposedRect: nil, context: nil, hints: nil) else { print("NO IMAGE"); exit(1) }
+          let req = VNRecognizeTextRequest()
+          req.recognitionLevel = .accurate
+          req.recognitionLanguages = ["en-US", "ko-KR"]
+          try VNImageRequestHandler(cgImage: cg, options: [:]).perform([req])
+          for o in req.results ?? [] { if let t = o.topCandidates(1).first { print(t.string) } }
+          SW
+          look() { screencapture -x "$RUNNER_TEMP/$1.png" 2>/dev/null; swift "$RUNNER_TEMP/ocr.swift" "$RUNNER_TEMP/$1.png" > "$RUNNER_TEMP/$1.txt" 2>/dev/null; echo "RESULT screen ($1): $(wc -l < "$RUNNER_TEMP/$1.txt" | tr -d ' ') lines · $(tr '\n' '|' < "$RUNNER_TEMP/$1.txt" | cut -c1-420)"; }
+          LOGF="$HOME/Library/Logs/CutCake-install.log"
+          hdiutil attach -nobrowse -readonly dl/CutCake.dmg >/dev/null 2>&1; echo "mount exit $?"
+          START=$(date +%s)
+          # dmg 안에서 바로 연다 → 앱이 스스로 응용 프로그램 폴더로 옮기고 다시 열려 준비를 시작한다 (묻는 창만 자동 점검용 스위치로 건너뛴다)
+          CUTCAKE_AUTOMOVE=1 "/Volumes/CutCake/CutCake.app/Contents/MacOS/CutCake" > "$RUNNER_TEMP/first.txt" 2>&1 &
+          for i in $(seq 1 30); do [ -x /Applications/CutCake.app/Contents/MacOS/CutCake ] && ! pgrep -qf "/Volumes/CutCake/CutCake.app" && break; sleep 1; done
+          sleep 4
+          IA="/Applications/CutCake.app"
+          echo "RESULT moved to Applications: $([ -x "$IA/Contents/MacOS/CutCake" ] && echo yes || echo NO) · quarantine=$(xattr -p com.apple.quarantine "$IA" 2>&1 | cut -c1-30) · first run said: $(head -c 200 "$RUNNER_TEMP/first.txt" | tr '\n' ' ')"
+          echo "RESULT app reopened from Applications: $(pgrep -fl "$IA/Contents/MacOS/CutCake" | head -1 | cut -c1-90)"
+          look setup
+          for i in $(seq 1 150); do                      # 최대 25분 기다린다
+            grep -q "==== done" "$LOGF" 2>/dev/null && break
+            sleep 10
+          done
+          sleep 8
+          echo "RESULT first-run setup: done-marker=$(grep -c '==== done' "$LOGF" 2>/dev/null) after $(( $(date +%s) - START ))s · from app=$(grep -c 'from app=1' "$LOGF" 2>/dev/null)"
+          D="$HOME/CutCake"
+          echo "RESULT root note: $(cat "$HOME/Library/Application Support/CutCake/root.txt" 2>/dev/null)"
+          for f in Review/server.py Review/render_edit.py Review/bin/CutCakeWindow CLAUDE.md _build/reels_venv/bin/python "looks/시네마서울_V1/V1.py" _build/fonts/BlackHanSans-Regular.ttf; do echo "RESULT file $f: $([ -e "$D/$f" ] && echo yes || echo NO)"; done
+          for f in "Review/CutCake 열기.command" "Review/리뷰 다시 시작.command" "새 프로젝트.command" "설치.command" "시작하기.md"; do echo "RESULT korean-named file $f: $([ -s "$D/$f" ] && echo yes || echo NO) $([ -x "$D/$f" ] && echo runnable || echo plain)"; done
+          echo "RESULT version: $(grep -m1 '^VERSION' "$D/Review/license.py")"
+          for i in 1 2 3 4 5 6 7 8 9 10; do curl -s -m 3 http://127.0.0.1:8765/api/license > lic.json && break; sleep 2; done
+          echo "RESULT review server: $(head -c 120 lic.json)"
+          echo "RESULT app window process: $(pgrep -fl "$IA/Contents/MacOS/CutCake" | head -1 | cut -c1-90)"
+          look after-setup
+          echo "RESULT extra icons (should be none): $(ls -d "$HOME/Applications/CutCake.app" "$HOME/Desktop/CutCake.app" "$D/CutCake.app" 2>/dev/null | tr '\n' ' ')"
+          codesign --verify --deep --strict "$IA" > "$RUNNER_TEMP/cs2.txt" 2>&1; echo "RESULT app still sealed after first run: exit $? $(head -c 160 "$RUNNER_TEMP/cs2.txt" | tr '\n' ' ')"
+          pkill -f "$IA/Contents/MacOS/CutCake"; sleep 2
+          open "$IA"; sleep 8
+          echo "RESULT app opens again: $(pgrep -fl "$IA/Contents/MacOS/CutCake" | head -1 | cut -c1-90)"
+          look reopen
+          echo "RESULT temp kit cleaned: $(ls -d /var/folders/*/*/T/tmp.*/CutCake 2>/dev/null | wc -l | tr -d ' ') left"
+          hdiutil detach /Volumes/CutCake >/dev/null 2>&1 || hdiutil detach -force /Volumes/CutCake >/dev/null 2>&1
+          echo "--- install log"; tail -40 "$LOGF"
+          echo "--- dialogs answered"; cat "$RUNNER_TEMP/shim.log" 2>/dev/null | cut -c1-200 | tail -20
+          rm -f "$SHIM"
+          [ "$(grep -c '==== done' "$LOGF" 2>/dev/null)" = "1" ] || { echo "::error::처음 실행 준비가 끝나지 않았습니다"; exit 1; }
       - name: Real render check (render_smoke.py)
         if: always() && inputs.check_only != 'true'
         run: |

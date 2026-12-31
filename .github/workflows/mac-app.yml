@@ -18,6 +18,10 @@ on:
         description: "시험만: 릴리스 파일은 바꾸지 않고 결과 zip 을 이 실행에 붙인다"
         type: boolean
         default: false
+      dmg:
+        description: "dmg 도 만든다: CutCake 앱 하나(처음 실행 때 스스로 준비)와 응용 프로그램 폴더 바로가기"
+        type: boolean
+        default: false
 permissions:
   contents: write
 env:
@@ -30,6 +34,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       TAG: ${{ github.event.release.tag_name || inputs.tag }}
       TEST_ONLY: ${{ inputs.test_only || false }}
+      MAKE_DMG: ${{ inputs.dmg || false }}
     steps:
       - uses: actions/checkout@v4
       - name: Build
@@ -229,6 +234,119 @@ jobs:
           gh release upload "$TAG" -R "$GITHUB_REPOSITORY" "$RUNNER_TEMP/CutCake-Mac.zip" --clobber
           # 앱 안 업데이트로 올라온 맥은 zip 안의 이 파일을 받지 못한다 → 새 서버가 따로 받아 가도록 낱개로도 올린다
           gh release upload "$TAG" -R "$GITHUB_REPOSITORY" "$RUNNER_TEMP/CutCakeWindow-mac" --clobber
+      - name: Build the CutCake app and the dmg
+        # dmg 로 받는 CutCake 앱: 전용 창 프로그램이 곧 앱이고, 안에 설치 스크립트와 키트 묶음(kit.zip)을 갖고 있다.
+        # 처음 실행하면 스스로 작업 폴더와 필요한 프로그램을 준비한 뒤 리뷰 화면을 연다.
+        if: steps.sig.outputs.on == 'true' && env.MAKE_DMG == 'true' && env.TAG != ''
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          set -euo pipefail
+          W="$RUNNER_TEMP/work"; INST="$W/CutCake/Install CutCake.app"
+          D="$RUNNER_TEMP/dmg"; rm -rf "$D"; mkdir -p "$D/stage"
+          APP="$D/stage/CutCake.app"
+          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+          cp build/macapp/CutCakeWindow "$APP/Contents/MacOS/CutCake"; chmod 755 "$APP/Contents/MacOS/CutCake"
+          cp "$INST/Contents/MacOS/CutCakeInstall" "$APP/Contents/Resources/CutCakeInstall"; chmod 644 "$APP/Contents/Resources/CutCakeInstall"
+          cp "$INST/Contents/Resources/cutcake.icns" "$APP/Contents/Resources/cutcake.icns"
+          grep -q "CUTCAKE_KIT_ZIP" "$APP/Contents/Resources/CutCakeInstall" || { echo "::error::이 묶음의 설치 스크립트는 앱 방식(CUTCAKE_KIT_ZIP)을 모릅니다"; exit 1; }
+          python3 build/maczip.py kit "$RUNNER_TEMP/CutCake-Mac.zip" "$APP/Contents/Resources/kit.zip"
+          VER="$(sed -n 's/^VERSION = "\(.*\)"/\1/p' "$W/CutCake/Review/license.py" | head -1)"; [ -n "$VER" ] || VER="1.0"
+          cat > "$APP/Contents/Info.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>CFBundleName</key><string>CutCake</string>
+            <key>CFBundleDisplayName</key><string>CutCake</string>
+            <key>CFBundleIdentifier</key><string>com.cutcakeai.app</string>
+            <key>CFBundleExecutable</key><string>CutCake</string>
+            <key>CFBundleIconFile</key><string>cutcake</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+            <key>CFBundleShortVersionString</key><string>$VER</string>
+            <key>CFBundleVersion</key><string>$VER</string>
+            <key>LSMinimumSystemVersion</key><string>11.0</string>
+            <key>LSApplicationCategoryType</key><string>public.app-category.video</string>
+            <key>NSHighResolutionCapable</key><true/>
+            <key>NSPrincipalClass</key><string>NSApplication</string>
+            <key>CFBundleDevelopmentRegion</key><string>en</string>
+            <key>CFBundleLocalizations</key><array><string>ko</string><string>en</string></array>
+            <key>CFBundleAllowMixedLocalizations</key><true/>
+            <key>NSAppTransportSecurity</key><dict>
+              <key>NSAllowsLocalNetworking</key><true/>
+              <key>NSAllowsArbitraryLoadsInWebContent</key><true/>
+            </dict>
+          </dict></plist>
+          EOF
+          plutil -lint "$APP/Contents/Info.plist"
+          # 앱 안에는 영문 이름만 둔다 (한글 이름 파일은 kit.zip 안에 들어 있다)
+          if LC_ALL=C find "$APP" | LC_ALL=C grep '[^ -~]'; then echo "::error::CutCake 앱 안에 영문이 아닌 이름의 파일이 있습니다"; exit 1; fi
+          find "$APP" | sed "s#$D/stage/##" | sort
+          xattr -cr "$APP"
+          codesign --force --options runtime --timestamp --keychain "$KC" --sign "$IDENT" "$APP"
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          codesign -dv --verbose=2 "$APP" 2>&1 | grep -E "Identifier=|Authority=Developer|TeamIdentifier|flags"
+          cat > "$RUNNER_TEMP/nchk.py" <<'PY'
+          import json, sys
+          try: d = json.load(open(sys.argv[1]))
+          except Exception: d = {}
+          print("공증 결과:", d.get("status"), d.get("id"), d.get("message") or "")
+          open(sys.argv[1] + ".id", "w").write(d.get("id") or "")
+          sys.exit(0 if d.get("status") == "Accepted" else 1)
+          PY
+          notarize() {
+            xcrun notarytool submit "$1" --apple-id "$APPLE_ID" --team-id "$TEAM_ID" --password "$APPLE_APP_PASSWORD" --wait --timeout 45m --output-format json > "$RUNNER_TEMP/n.json" || true
+            if ! python3 "$RUNNER_TEMP/nchk.py" "$RUNNER_TEMP/n.json"; then
+              ID="$(cat "$RUNNER_TEMP/n.json.id" 2>/dev/null || true)"
+              if [ -n "$ID" ]; then xcrun notarytool log "$ID" --apple-id "$APPLE_ID" --team-id "$TEAM_ID" --password "$APPLE_APP_PASSWORD" || true; fi
+              echo "::error::공증을 통과하지 못했습니다: $(basename "$1")"; return 1
+            fi
+          }
+          ditto -c -k --keepParent "$APP" "$RUNNER_TEMP/app-notary.zip"
+          notarize "$RUNNER_TEMP/app-notary.zip"
+          xcrun stapler staple "$APP"
+          xcrun stapler validate "$APP"
+          spctl -a -vv -t exec "$APP"
+          ln -s /Applications "$D/stage/Applications"
+          DMG="$RUNNER_TEMP/CutCake.dmg"; rm -f "$DMG"
+          for i in 1 2 3; do
+            if hdiutil create -volname "CutCake" -srcfolder "$D/stage" -ov -format UDZO -fs HFS+ "$DMG"; then break; fi
+            echo "dmg 만들기 다시 시도 ($i)"; sleep 5; rm -f "$DMG"
+          done
+          [ -f "$DMG" ] || { echo "::error::dmg 를 만들지 못했습니다"; exit 1; }
+          codesign --force --timestamp --keychain "$KC" --sign "$IDENT" "$DMG"
+          notarize "$DMG"
+          xcrun stapler staple "$DMG"
+          xcrun stapler validate "$DMG"
+          spctl -a -vv -t open --context context:primary-signature "$DMG"
+          # 사람이 받는 그대로: 브라우저로 받은 표시(격리)를 붙이고, 열어서, 앱을 다른 폴더로 복사해 본다
+          C="$RUNNER_TEMP/dmgcheck"; rm -rf "$C"; mkdir -p "$C/copied"
+          cp "$DMG" "$C/CutCake.dmg"
+          xattr -w com.apple.quarantine "0083;$(printf '%x' "$(date +%s)");Chrome;$(uuidgen)" "$C/CutCake.dmg"
+          hdiutil attach -nobrowse -readonly -mountpoint "$C/mnt" "$C/CutCake.dmg"
+          ls -la "$C/mnt"
+          [ -L "$C/mnt/Applications" ] || { echo "::error::dmg 안에 응용 프로그램 폴더 바로가기가 없습니다"; exit 1; }
+          ditto "$C/mnt/CutCake.app" "$C/copied/CutCake.app"
+          for A in "$C/mnt/CutCake.app" "$C/copied/CutCake.app"; do
+            echo "=== $A"
+            xattr -p com.apple.quarantine "$A" | cut -c1-30 || echo "(격리 표시가 옮겨 붙지 않았습니다)"
+            codesign --verify --deep --strict --verbose=2 "$A"
+            xcrun stapler validate "$A"
+            spctl -a -vv -t exec "$A"
+          done
+          hdiutil detach "$C/mnt" || hdiutil detach -force "$C/mnt"
+          ls -la "$DMG"; shasum -a 256 "$DMG"
+      - name: Attach the dmg to this run
+        if: steps.sig.outputs.on == 'true' && env.MAKE_DMG == 'true' && env.TAG != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: CutCake-dmg
+          path: ${{ runner.temp }}/CutCake.dmg
+          retention-days: 7
+      - name: Upload the dmg to the release
+        if: steps.sig.outputs.on == 'true' && env.MAKE_DMG == 'true' && env.TAG != '' && env.TEST_ONLY != 'true'
+        run: gh release upload "$TAG" -R "$GITHUB_REPOSITORY" "$RUNNER_TEMP/CutCake.dmg" --clobber
       - name: Remove keychain
         if: always()
         run: security delete-keychain "$RUNNER_TEMP/sign.keychain-db" 2>/dev/null || true
