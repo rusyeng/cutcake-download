@@ -83,11 +83,27 @@ jobs:
           chk finder "$F"
           chk ditto "$D"
           echo "=========== 실제로 열어 보기 (파인더에서 푼 것)"
-          open "$F/CutCake/Install CutCake.app"; echo "open exit $?"
-          sleep 12
-          echo "RESULT launch: installer process=$(pgrep -fl CutCakeInstall | head -1 | cut -c1-80) · dialog host=$(pgrep -fl CoreServicesUIAgent | head -1 | cut -c1-60)"
-          log show --last 40s --style compact --predicate 'process == "syspolicyd" OR process == "CoreServicesUIAgent"' 2>/dev/null | grep -i "damaged\|gatekeeper\|GK \|notariz\|code signature\|invalid\|Prompt\|scan" | tail -25 | cut -c1-260
-          pkill -f CutCakeInstall 2>/dev/null; pkill osascript 2>/dev/null; pkill CoreServicesUIAgent 2>/dev/null
+          # 손상됨 창이 뜨면 open 이 끝나지 않으므로 뒤에서 돌리고, 화면에 뜬 글을 읽어 어떤 창인지 본다
+          cat > "$RUNNER_TEMP/ocr.swift" <<'SW'
+          import Vision
+          import AppKit
+          let url = URL(fileURLWithPath: CommandLine.arguments[1])
+          guard let img = NSImage(contentsOf: url), let cg = img.cgImage(forProposedRect: nil, context: nil, hints: nil) else { print("NO IMAGE"); exit(1) }
+          let req = VNRecognizeTextRequest()
+          req.recognitionLevel = .accurate
+          req.recognitionLanguages = ["en-US", "ko-KR"]
+          try VNImageRequestHandler(cgImage: cg, options: [:]).perform([req])
+          for o in req.results ?? [] { if let t = o.topCandidates(1).first { print(t.string) } }
+          SW
+          ( open "$F/CutCake/Install CutCake.app" > "$RUNNER_TEMP/open.txt" 2>&1 & )
+          sleep 15
+          screencapture -x "$RUNNER_TEMP/launch.png" 2>/dev/null
+          swift "$RUNNER_TEMP/ocr.swift" "$RUNNER_TEMP/launch.png" > "$RUNNER_TEMP/launch.txt" 2>/dev/null
+          TXT="$(tr '\n' ' ' < "$RUNNER_TEMP/launch.txt")"
+          echo "RESULT launch screen: $(wc -l < "$RUNNER_TEMP/launch.txt" | tr -d ' ') lines read · $(grep -i "cutcake\|damaged\|trash\|internet\|verify\|malware\|손상\|휴지통" "$RUNNER_TEMP/launch.txt" | tr '\n' '|' | cut -c1-500)"
+          echo "RESULT launch: open still waiting=$(pgrep -x open >/dev/null && echo yes || echo no) · installer process=$(pgrep -fl CutCakeInstall | head -1 | cut -c1-80) · open said: $(head -c 200 "$RUNNER_TEMP/open.txt" 2>/dev/null | tr '\n' ' ')"
+          case "$TXT" in *damaged*|*Damaged*|*"손상"*|*"Move to Trash"*) echo "RESULT launch verdict: DAMAGED dialog"; FAIL=1 ;; *) echo "RESULT launch verdict: no damaged dialog" ;; esac
+          pkill -x open 2>/dev/null; pkill -f CutCakeInstall 2>/dev/null; pkill osascript 2>/dev/null; pkill CoreServicesUIAgent 2>/dev/null
           echo "RESULT os: $(sw_vers -productVersion) $(uname -m)"
           if [ $FAIL -ne 0 ]; then echo "::error::받아서 푼 설치 앱을 맥이 열어 주지 않습니다 (서명 깨짐)"; exit 1; fi
           echo "RESULT download check: OK"

@@ -75,6 +75,8 @@ jobs:
           GOT="$(shasum -a 256 "$J/CutCake-Mac.zip" | cut -c1-64)"
           if [ "$WANT" != "$GOT" ]; then echo "::error::합친 파일이 올린 것과 다릅니다 ($GOT)"; exit 1; fi
           python3 -c "import zipfile,sys; z=zipfile.ZipFile(sys.argv[1]); bad=z.testzip(); print('zip 항목', len(z.namelist()), '깨진 항목', bad); sys.exit(1 if bad else 0)" "$J/CutCake-Mac.zip"
+          # 시험 실행: 합친 파일을 릴리스에 올리지 않고(지금 받는 파일을 건드리지 않고) 이 실행 안에서만 쓴다. 조각도 그대로 둔다.
+          if [ "${TEST_ONLY:-}" = "true" ]; then cp "$J/CutCake-Mac.zip" "$RUNNER_TEMP/in.zip"; echo "JOINED=1" >> "$GITHUB_ENV"; echo "시험 실행: 합친 파일은 이 실행 안에서만 씁니다."; exit 0; fi
           gh release upload "$TAG" -R "$R" "$J/CutCake-Mac.zip" --clobber
           for f in "$P"/CutCake-Mac.zip.part-* "$P/CutCake-Mac.zip.sha256"; do gh release delete-asset "$TAG" "$(basename "$f")" -R "$R" -y; done
       - name: Signing available?
@@ -138,7 +140,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "${TAG:-}" ]; then echo "no tag: build only"; exit 0; fi
-          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p CutCake-Mac.zip -O "$RUNNER_TEMP/in.zip"
+          if [ "${JOINED:-}" != "1" ]; then gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p CutCake-Mac.zip -O "$RUNNER_TEMP/in.zip"; fi
           shasum -a 256 "$RUNNER_TEMP/in.zip"
           W="$RUNNER_TEMP/work"; python3 build/maczip.py unpack "$RUNNER_TEMP/in.zip" "$W"
           APP="$W/CutCake/Install CutCake.app"
