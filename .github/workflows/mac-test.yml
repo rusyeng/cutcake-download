@@ -9,12 +9,20 @@ on:
       run_id:
         description: "mac-app 시험 실행 번호 (넣으면 릴리스 대신 그 실행에 붙은 CutCake-Mac 을 점검한다)"
         required: false
+      check_only:
+        description: "true 면 받은 파일 열림 점검만 하고 설치 점검은 건너뛴다"
+        required: false
+        default: "false"
+      runner:
+        description: "맥 러너 (예: macos-latest, macos-15, macos-26)"
+        required: false
+        default: "macos-latest"
 permissions:
   contents: read
   actions: read
 jobs:
   test:
-    runs-on: macos-latest
+    runs-on: ${{ inputs.runner || 'macos-latest' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -34,7 +42,57 @@ jobs:
           echo "RESULT installer signature: $(spctl -a -vv -t exec 'CutCake/Install CutCake.app' 2>&1 | tr '\n' ' ' | cut -c1-200)"
           echo "RESULT window signature: $(codesign -dv --verbose=2 'CutCake/Review/bin/CutCakeWindow' 2>&1 | grep -E 'Authority=Developer ID App|flags' | tr '\n' ' ' | cut -c1-200)"
           echo "RESULT os: $(sw_vers -productVersion) $(uname -m) lang=$(defaults read -g AppleLocale 2>/dev/null)"
+      - name: Open like a person who downloaded it (Finder unpack, quarantine, Gatekeeper)
+        # 사람이 브라우저로 받아 파인더에서 압축을 푼 것과 같은 상태를 만들어, 맥이 설치 앱을 열어 주는지 본다.
+        # (unzip·ditto 로 푼 것만 보면 놓친다: 파인더의 압축 풀기는 한글 파일 이름을 다른 꼴로 적는다)
+        run: |
+          set +e
+          Z="$PWD/dl/CutCake-Mac.zip"
+          Q="0083;$(printf '%x' "$(date +%s)");Chrome;$(uuidgen)"
+          F="$RUNNER_TEMP/finder"; D="$RUNNER_TEMP/dittoq"; mkdir -p "$F" "$D"
+          cp "$Z" "$F/CutCake-Mac.zip"; xattr -w com.apple.quarantine "$Q" "$F/CutCake-Mac.zip"
+          open -a "Archive Utility" "$F/CutCake-Mac.zip"
+          for i in $(seq 1 60); do [ -d "$F/CutCake/Install CutCake.app/Contents" ] && ! pgrep -q "Archive Utility" && break; sleep 2; done
+          sleep 3; pkill "Archive Utility" 2>/dev/null
+          ditto -x -k "$Z" "$D"; xattr -rw com.apple.quarantine "$Q" "$D/CutCake"
+          FAIL=0
+          chk() {
+            local A="$2/CutCake/Install CutCake.app"
+            echo "=========== $1"
+            [ -d "$A" ] || { echo "RESULT [$1] unpack: NO APP FOUND"; ls -la "$2" | head; FAIL=1; return; }
+            echo "RESULT [$1] quarantine mark: $(xattr -p com.apple.quarantine "$A" 2>&1 | cut -c1-40)"
+            python3 - "$A" "$1" <<'PY'
+          import os, sys, unicodedata
+          n = nfc = nfd = 0; ex = ""
+          for r, d, f in os.walk(sys.argv[1]):
+              for x in d + f:
+                  if any(ord(c) > 127 for c in x):
+                      n += 1; nfc += unicodedata.is_normalized("NFC", x); nfd += unicodedata.is_normalized("NFD", x); ex = ex or x
+          print("RESULT [%s] non-ASCII names inside the app: %d (NFC %d, NFD %d) e.g. %s" % (sys.argv[2], n, nfc, nfd, ex.encode("unicode_escape").decode()[:60]))
+          PY
+            codesign --verify --deep --strict --verbose=2 "$A" > "$RUNNER_TEMP/cs.txt" 2>&1; local c=$?
+            echo "RESULT [$1] codesign verify: exit $c · $(tail -3 "$RUNNER_TEMP/cs.txt" | tr '\n' ' ' | cut -c1-300)"
+            grep -c "file added\|file missing\|file modified" "$RUNNER_TEMP/cs.txt" | sed "s/^/RESULT [$1] sealed-resource complaints: /"
+            grep "file added\|file missing\|file modified" "$RUNNER_TEMP/cs.txt" | head -6 | cut -c1-200
+            spctl -a -vv -t exec "$A" > "$RUNNER_TEMP/sp.txt" 2>&1; local s=$?
+            echo "RESULT [$1] gatekeeper (spctl): exit $s · $(tr '\n' ' ' < "$RUNNER_TEMP/sp.txt" | cut -c1-240)"
+            echo "RESULT [$1] staple: $(xcrun stapler validate "$A" 2>&1 | tail -1 | cut -c1-120)"
+            if command -v syspolicy_check >/dev/null; then syspolicy_check distribution "$A" 2>&1 | tail -12 | cut -c1-220; fi
+            [ $c -eq 0 ] && [ $s -eq 0 ] || FAIL=1
+          }
+          chk finder "$F"
+          chk ditto "$D"
+          echo "=========== 실제로 열어 보기 (파인더에서 푼 것)"
+          open "$F/CutCake/Install CutCake.app"; echo "open exit $?"
+          sleep 12
+          echo "RESULT launch: installer process=$(pgrep -fl CutCakeInstall | head -1 | cut -c1-80) · dialog host=$(pgrep -fl CoreServicesUIAgent | head -1 | cut -c1-60)"
+          log show --last 40s --style compact --predicate 'process == "syspolicyd" OR process == "CoreServicesUIAgent"' 2>/dev/null | grep -i "damaged\|gatekeeper\|GK \|notariz\|code signature\|invalid\|Prompt\|scan" | tail -25 | cut -c1-260
+          pkill -f CutCakeInstall 2>/dev/null; pkill osascript 2>/dev/null; pkill CoreServicesUIAgent 2>/dev/null
+          echo "RESULT os: $(sw_vers -productVersion) $(uname -m)"
+          if [ $FAIL -ne 0 ]; then echo "::error::받아서 푼 설치 앱을 맥이 열어 주지 않습니다 (서명 깨짐)"; exit 1; fi
+          echo "RESULT download check: OK"
       - name: Install like a user (dialogs answered automatically)
+        if: inputs.check_only != 'true'
         run: |
           # 설치 프로그램은 대화 상자(osascript)로 묻는다. 러너에는 누를 사람이 없으니 기본 버튼을 눌러 주는 대역을 PATH 맨 앞에 둔다
           SHIM="$(brew --prefix)/bin/osascript"
@@ -83,7 +141,7 @@ jobs:
           echo "RESULT window app opens again: $(pgrep -fl 'CutCake.app/Contents/MacOS/CutCake' | head -1)"
           screencapture -x shot.png 2>/dev/null && echo "RESULT screenshot: $(sips -g pixelWidth -g pixelHeight shot.png 2>/dev/null | tail -2 | tr '\n' ' ')" || true
       - name: Real render check (render_smoke.py)
-        if: always()
+        if: always() && inputs.check_only != 'true'
         run: |
           set +e
           D="$HOME/CutCake"
@@ -91,7 +149,7 @@ jobs:
           PYB="$D/_build/reels_venv/bin/python"; [ -x "$PYB" ] || PYB=python3
           "$PYB" build/tests/render_smoke.py "$D" 2>&1
       - name: Photos on a Mac (HEIC, RAW)
-        if: always()
+        if: always() && inputs.check_only != 'true'
         run: |
           D="$HOME/CutCake"; P="$D/RAW Footage/raw 테스트"; mkdir -p "$P"
           export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/CutCake/_build/tools/bin:$PATH"
