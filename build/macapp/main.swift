@@ -23,15 +23,98 @@ func serverUp() -> Bool {
     return connect(s, ai.pointee.ai_addr, ai.pointee.ai_addrlen) == 0
 }
 
-func workRoot() -> String {
-    if let p = Bundle.main.path(forResource: "root", ofType: "txt"),
-       let t = try? String(contentsOfFile: p, encoding: .utf8) {
-        let r = t.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !r.isEmpty && FileManager.default.fileExists(atPath: r + "/Review/server.py") { return r }
+// dmg 로 받은 CutCake 앱은 설치 재료(키트 묶음과 설치 스크립트)를 자기 안에 갖고 있다. 처음 실행할 때 그것으로 작업 폴더를 준비한다.
+// (설치 프로그램이 만들어 주던 예전 아이콘 앱에는 이 재료가 없다 → 예전처럼 창만 연다)
+let KIT_ZIP = Bundle.main.path(forResource: "kit", ofType: "zip")
+let SETUP_SH = Bundle.main.path(forResource: "CutCakeInstall", ofType: nil)
+let BUNDLED = KIT_ZIP != nil && SETUP_SH != nil
+let SUPPORT_DIR = NSHomeDirectory() + "/Library/Application Support/CutCake"
+
+func isWorkFolder(_ r: String) -> Bool {
+    return !r.isEmpty && FileManager.default.fileExists(atPath: r + "/Review/server.py")
+}
+
+// 이미 준비된 작업 폴더. 없으면 nil.
+func foundRoot() -> String? {
+    var cands: [String] = []
+    if let p = Bundle.main.path(forResource: "root", ofType: "txt"), let t = try? String(contentsOfFile: p, encoding: .utf8) {
+        cands.append(t.trimmingCharacters(in: .whitespacesAndNewlines))           // 예전 아이콘 앱: 앱 안에 적혀 있다
+    }
+    if let t = try? String(contentsOfFile: SUPPORT_DIR + "/root.txt", encoding: .utf8) {
+        cands.append(t.trimmingCharacters(in: .whitespacesAndNewlines))           // 설치 스크립트가 적어 둔 자리
+    }
+    if let d = NSDictionary(contentsOfFile: NSHomeDirectory() + "/Library/LaunchAgents/com.edit.review.plist"),
+       let w = d["WorkingDirectory"] as? String {
+        cands.append(w)                                                           // 리뷰 서버가 쓰는 자리
     }
     let home = NSHomeDirectory()
-    for c in [home + "/CutCake", home + "/WORKS/EDIT"] where FileManager.default.fileExists(atPath: c + "/Review/server.py") { return c }
-    return home + "/CutCake"
+    cands.append(home + "/CutCake")
+    cands.append(home + "/WORKS/EDIT")
+    for c in cands where isWorkFolder(c) { return c }
+    return nil
+}
+
+func workRoot() -> String {
+    return foundRoot() ?? (NSHomeDirectory() + "/CutCake")
+}
+
+@discardableResult
+func runTool(_ path: String, _ args: [String]) -> String {
+    let p = Process()
+    p.executableURL = URL(fileURLWithPath: path)
+    p.arguments = args
+    let pipe = Pipe()
+    p.standardOutput = pipe
+    p.standardError = FileHandle.nullDevice
+    do { try p.run() } catch { return "" }
+    let d = pipe.fileHandleForReading.readDataToEndOfFile()
+    p.waitUntilExit()
+    return String(data: d, encoding: .utf8) ?? ""
+}
+
+// ---- 응용 프로그램 폴더로 옮기기 (dmg 안이나 내려받은 자리에서 바로 실행한 경우) ----
+func runningFromTemporaryPlace() -> Bool {
+    let p = Bundle.main.bundlePath
+    return p.hasPrefix("/Volumes/") || p.contains("/AppTranslocation/")
+}
+
+func moveToApplications() -> String? {
+    let fm = FileManager.default
+    var src = Bundle.main.bundlePath
+    if src.contains("/AppTranslocation/") {                     // 맥이 임시 자리에서 실행한 경우: 원래 자리를 찾는다
+        let out = runTool("/usr/bin/security", ["translocate-original-path", src])
+        for line in out.split(separator: "\n") where line.hasPrefix("/") { src = String(line) }
+    }
+    var dir = "/Applications"
+    if !fm.isWritableFile(atPath: dir) {
+        dir = NSHomeDirectory() + "/Applications"
+        try? fm.createDirectory(atPath: dir, withIntermediateDirectories: true, attributes: nil)
+    }
+    let dest = dir + "/CutCake.app"
+    if src == dest { return dest }
+    let tmp = dir + "/.CutCake.app.incoming"
+    try? fm.removeItem(atPath: tmp)
+    do {
+        try fm.copyItem(atPath: src, toPath: tmp)
+        if fm.fileExists(atPath: dest) { try fm.removeItem(atPath: dest) }
+        try fm.moveItem(atPath: tmp, toPath: dest)
+    } catch {
+        try? fm.removeItem(atPath: tmp)
+        return nil
+    }
+    runTool("/usr/bin/xattr", ["-dr", "com.apple.quarantine", dest])    // 옮긴 앱을 맥이 다시 임시 자리에서 실행하지 않게
+    return dest
+}
+
+func htmlEscape(_ s: String) -> String {
+    return s.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;")
+}
+
+func jsString(_ s: String) -> String {
+    if let d = try? JSONSerialization.data(withJSONObject: [s], options: []), let t = String(data: d, encoding: .utf8), t.count >= 2 {
+        return String(t.dropFirst().dropLast())
+    }
+    return "\"\""
 }
 
 func startServer() {
@@ -48,15 +131,16 @@ func startServer() {
     try? p.run()
 }
 
-func page(_ title: String, _ body: String, retry: Bool) -> String {
-    let btn = retry ? "<p><a href='cutcake-retry://go'>\(T("다시 시도", "Try again"))</a></p>" : ""
+func page(_ title: String, _ body: String, retry: Bool, link: String = "cutcake-retry://go", note: String = "") -> String {
+    let extra = note.isEmpty ? "" : "<p>\(note)</p>"
+    let btn = retry ? "<p><a href='\(link)'>\(T("다시 시도", "Try again"))</a></p>" : ""
     return """
     <!doctype html><meta charset="utf-8"><style>
     html,body{height:100%;margin:0;background:#141416;color:#f2f2f3;font:16px -apple-system,BlinkMacSystemFont,sans-serif}
     body{display:flex;align-items:center;justify-content:center;text-align:center}
     h1{font-size:22px;margin:0 0 10px} p{color:#a9a9b2;margin:6px 0;line-height:1.6;word-break:keep-all}
     a{display:inline-block;margin-top:14px;padding:10px 22px;border-radius:999px;background:#ff5c7a;color:#fff;text-decoration:none;font-weight:600}
-    </style><div><h1>\(title)</h1><p>\(body)</p>\(btn)</div>
+    </style><div><h1>\(title)</h1><p id="st">\(body)</p>\(extra)\(btn)</div>
     """
 }
 
@@ -86,8 +170,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     var kicked = false
     var loaded = false
     var downloads: [ObjectIdentifier: URL] = [:]
+    var setupProc: Process?
+    var setupBuf = Data()
+    var setupDone = false
+    var setupCancelled = false
 
     func applicationDidFinishLaunching(_ n: Notification) {
+        if BUNDLED && runningFromTemporaryPlace() && !offerMove() { return }
         for a in CommandLine.arguments.dropFirst() {        // 열 화면: "/", "/setup", "/easy", "/setup#new" …
             if a == "/" || a.hasPrefix("/setup") || a.hasPrefix("/easy") || a.hasPrefix("/?") || a.hasPrefix("/#") { startPath = a; break }
         }
@@ -125,7 +214,112 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         window.contentView!.addSubview(web)
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+        if BUNDLED && foundRoot() == nil { runSetup() } else { connect() }
+    }
+
+    // ---- 응용 프로그램 폴더로 옮기기 ----
+    // 옮겼거나 끝내야 하면 false (이 실행은 여기서 끝난다)
+    func offerMove() -> Bool {
+        NSApp.activate(ignoringOtherApps: true)
+        var go = ProcessInfo.processInfo.environment["CUTCAKE_AUTOMOVE"] == "1"      // 자동 점검용: 묻지 않고 옮긴다
+        if !go {
+            let a = NSAlert()
+            a.messageText = T("CutCake를 응용 프로그램 폴더로 옮기겠습니다", "Move CutCake to the Applications folder")
+            a.informativeText = T("지금은 내려받은 자리에서 열렸습니다. 응용 프로그램 폴더로 옮긴 뒤 다시 엽니다.",
+                                  "CutCake was opened from where it was downloaded. It will be moved to the Applications folder and opened again.")
+            a.addButton(withTitle: T("옮기기", "Move"))
+            a.addButton(withTitle: T("끝내기", "Quit"))
+            go = a.runModal() == .alertFirstButtonReturn
+        }
+        if go, let dest = moveToApplications() {
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/bin/sh")
+            p.arguments = ["-c", "sleep 1; /usr/bin/open -n \"$0\"", dest]
+            try? p.run()
+        } else if go {
+            let a = NSAlert()
+            a.messageText = T("옮기지 못했습니다", "Could not move CutCake")
+            a.informativeText = T("CutCake를 응용 프로그램 폴더로 끌어다 놓은 뒤, 거기서 다시 열어 주십시오.",
+                                  "Drag CutCake into the Applications folder, then open it from there.")
+            a.addButton(withTitle: T("확인", "OK"))
+            a.runModal()
+        }
+        NSApp.terminate(nil)
+        return false
+    }
+
+    // ---- 처음 실행: 작업 폴더와 필요한 프로그램을 준비한다 ----
+    func runSetup() {
+        guard let sh = SETUP_SH, let kit = KIT_ZIP else { connect(); return }
+        loaded = false
+        setupDone = false
+        setupCancelled = false
+        setupBuf = Data()
+        web.loadHTMLString(page(T("CutCake를 준비하고 있습니다", "Setting up CutCake"),
+                                T("작업 폴더를 정하는 창을 확인해 주십시오.", "Please answer the window that asks about the work folder."), retry: false,
+                                note: T("처음 한 번만 하는 일입니다. 몇 분 걸립니다.", "This happens only once. It takes a few minutes.")), baseURL: nil)
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/bin/zsh")
+        p.arguments = [sh]
+        var env = ProcessInfo.processInfo.environment
+        env["CUTCAKE_FROM_APP"] = "1"
+        env["CUTCAKE_KIT_ZIP"] = kit
+        p.environment = env
+        let pipe = Pipe()
+        p.standardOutput = pipe
+        p.standardError = FileHandle.nullDevice
+        pipe.fileHandleForReading.readabilityHandler = { [weak self] h in
+            let d = h.availableData
+            if d.isEmpty { h.readabilityHandler = nil; return }
+            DispatchQueue.main.async { self?.setupData(d) }
+        }
+        p.terminationHandler = { [weak self] pr in
+            let code = pr.terminationStatus
+            DispatchQueue.main.async { self?.setupEnded(code) }
+        }
+        do { try p.run(); setupProc = p } catch { setupEnded(127) }
+    }
+
+    func setupData(_ d: Data) {
+        setupBuf.append(d)
+        while let i = setupBuf.firstIndex(of: 0x0A) {
+            let lineData = setupBuf.subdata(in: setupBuf.startIndex..<i)
+            setupBuf.removeSubrange(setupBuf.startIndex...i)
+            guard let line = String(data: lineData, encoding: .utf8) else { continue }
+            if line.hasPrefix("@@STATUS ") {
+                let t = String(line.dropFirst(9))
+                web.evaluateJavaScript("var e=document.getElementById('st'); if(e){e.textContent=" + jsString(t) + ";}", completionHandler: nil)
+            } else if line.hasPrefix("@@DONE") {
+                setupFinished()
+            } else if line.hasPrefix("@@CANCELLED") {
+                setupCancelled = true
+            }
+        }
+    }
+
+    func setupFinished() {
+        if setupDone { return }
+        setupDone = true
+        startPath = "/setup"
+        tries = 0
+        kicked = false
         connect()
+    }
+
+    func setupEnded(_ code: Int32) {
+        setupProc = nil
+        if setupDone { return }
+        if code == 0 && !setupCancelled && foundRoot() != nil { setupFinished(); return }
+        if setupCancelled || code == 0 {
+            web.loadHTMLString(page(T("준비를 멈췄습니다", "Setup was stopped"),
+                                    T("다시 시도를 누르면 처음부터 준비합니다.", "Press Try again to start the setup over."),
+                                    retry: true, link: "cutcake-setup://go"), baseURL: nil)
+        } else {
+            web.loadHTMLString(page(T("준비를 끝내지 못했습니다", "Setup did not finish"),
+                                    T("인터넷 연결을 확인하고 다시 시도해 주십시오. 기록: ", "Check your internet connection and try again. Log: ")
+                                        + htmlEscape("~/Library/Logs/CutCake-install.log"),
+                                    retry: true, link: "cutcake-setup://go"), baseURL: nil)
+        }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ s: NSApplication) -> Bool { return true }
@@ -164,6 +358,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         guard let u = a.request.url else { decisionHandler(.cancel); return }
         let sch = (u.scheme ?? "").lowercased()
         if sch == "cutcake-retry" { tries = 0; kicked = false; connect(); decisionHandler(.cancel); return }
+        if sch == "cutcake-setup" { if setupProc == nil { runSetup() }; decisionHandler(.cancel); return }
         if sch == "about" || sch == "blob" || sch == "data" {
             if #available(macOS 11.3, *), a.shouldPerformDownload { decisionHandler(.download); return }
             decisionHandler(.allow); return
@@ -262,7 +457,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     }
 
     // ---- 메뉴 ----
-    @objc func reloadPage(_ s: Any?) { if loaded { web.reload() } else { tries = 0; kicked = false; connect() } }
+    @objc func reloadPage(_ s: Any?) { if setupProc != nil { return }; if loaded { web.reload() } else { tries = 0; kicked = false; connect() } }
     @objc func goHome(_ s: Any?) { if serverUp() { loaded = true; web.load(URLRequest(url: URL(string: BASE + "/")!)) } }
     @objc func zoomIn(_ s: Any?) { web.pageZoom = min(3.0, web.pageZoom + 0.1) }
     @objc func zoomOut(_ s: Any?) { web.pageZoom = max(0.5, web.pageZoom - 0.1) }
