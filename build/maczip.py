@@ -4,6 +4,7 @@
   maczip.py unpack in.zip dir      zip 을 dir 에 푼다 (이름은 zip 에 적힌 그대로, 실행 권한 복원)
   maczip.py pack dir out.zip       dir 안의 것을 zip 으로 묶는다 (이름은 디스크에 있는 그대로, 권한 보존)
   maczip.py compare a.zip b.zip    두 zip 을 비교한다: 서명으로 생긴 파일 말고는 내용이 같아야 한다
+  maczip.py kit in.zip kit.zip     맥 묶음에서 설치 앱을 뺀 나머지를 키트 묶음으로 만든다 (dmg 로 받는 CutCake 앱 안에 넣는다)
 """
 import os, stat, sys, zipfile, hashlib
 
@@ -71,6 +72,21 @@ def compare(a, b):
         print("\n".join(bad[:40])); raise SystemExit(1)
     print("서명과 전용 창으로 생긴 파일 말고는 내용과 실행 권한이 같습니다.")
 
+def kit(src, dst):
+    skip = "CutCake/Install CutCake.app/"
+    n = 0
+    with zipfile.ZipFile(src) as z, zipfile.ZipFile(dst, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as o:
+        for i in z.infolist():
+            if i.filename.startswith(skip) or i.filename.startswith("__MACOSX/") or not i.filename.startswith("CutCake/"): continue
+            zi = zipfile.ZipInfo(i.filename, date_time=i.date_time); zi.create_system = 3; zi.external_attr = i.external_attr
+            if i.filename.endswith("/"): o.writestr(zi, b""); continue
+            zi.compress_type = zipfile.ZIP_DEFLATED
+            o.writestr(zi, z.read(i), compresslevel=9); n += 1
+    with zipfile.ZipFile(dst) as o:
+        names = o.namelist()
+        if o.testzip() or "CutCake/Review/server.py" not in names: raise SystemExit("키트 묶음이 온전하지 않습니다")
+    print("키트 묶음: 파일 %d개, %d바이트" % (n, os.path.getsize(dst)))
+
 if __name__ == "__main__":
     cmd, x, y = sys.argv[1:4]
-    {"unpack": unpack, "pack": pack, "compare": compare}[cmd](x, y)
+    {"unpack": unpack, "pack": pack, "compare": compare, "kit": kit}[cmd](x, y)
