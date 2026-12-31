@@ -126,6 +126,8 @@ jobs:
           rm -f "$SHIM"
           D="$HOME/CutCake"
           for f in Review/server.py Review/render_edit.py Review/bin/CutCakeWindow CLAUDE.md _build/reels_venv/bin/python; do echo "RESULT file $f: $([ -e "$D/$f" ] && echo yes || echo NO)"; done
+          # 한글 이름 파일: 앱 안에는 영문 이름으로 들어 있고 설치할 때 원래 이름으로 놓인다
+          for f in "Review/CutCake 열기.command" "Review/리뷰 다시 시작.command" "새 프로젝트.command" "설치.command" "시작하기.md"; do echo "RESULT korean-named file $f: $([ -s "$D/$f" ] && echo yes || echo NO) $([ -x "$D/$f" ] && echo runnable || echo plain)"; done
           echo "RESULT version: $(grep -m1 '^VERSION' "$D/Review/license.py")"
           for i in 1 2 3 4 5 6 7 8 9 10; do curl -s -m 3 http://127.0.0.1:8765/api/license > lic.json && break; sleep 2; done
           echo "RESULT review server: $(head -c 120 lic.json)"
