@@ -514,3 +514,16 @@ jobs:
         run: |
           tail -30 "$HOME/CutCake/Review/logs/server.log" 2>/dev/null || true
           tail -60 "$HOME/Library/Logs/CutCake-install.log" 2>/dev/null || true
+      - name: Put the checked dmg where it can be downloaded (test pre-release)
+        # 점검을 모두 통과한 dmg 만 시험용 사전 릴리스(dmg-test, 최신 아님)에 붙인다. 정식 릴리스는 건드리지 않는다.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          R="$GITHUB_REPOSITORY"
+          if ! gh release view dmg-test -R "$R" >/dev/null 2>&1; then
+            gh release create dmg-test -R "$R" --prerelease --latest=false --target "$GITHUB_SHA" --title "dmg test (do not download)" --notes "Test build of the dmg. Not a release."
+          fi
+          gh release upload dmg-test -R "$R" dl/CutCake.dmg --clobber
+          shasum -a 256 dl/CutCake.dmg
+          gh api "repos/$R/releases/latest" --jq '"latest is still: " + .tag_name'
