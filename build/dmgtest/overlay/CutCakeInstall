@@ -1,0 +1,319 @@
+#!/bin/zsh
+# CutCake 설치 (맥) — 터미널 창 없이 대화 상자로만 진행합니다.
+# 하는 일은 설치.command 와 같습니다: 작업 폴더 만들기 → 프로그램 복사 → ffmpeg·보정 도구·Claude Code 준비 → 리뷰 서버 켜기.
+unsetopt nomatch 2>/dev/null        # 맞는 파일이 없는 * 는 오류로 멈추지 않고 그대로 둡니다
+HERE="$(cd "$(dirname "$0")" && pwd)"
+APP="$(cd "$HERE/../.." && pwd)"
+KIT="$APP/Contents/Resources/kit"                                   # 프로그램 파일은 앱 안에 들어 있습니다
+# 룩처럼 큰 파일은 앱 옆(압축을 푼 CutCake 폴더)에 있습니다. 맥이 앱을 다른 자리에서 실행해도 원래 자리를 찾습니다.
+ORIG="$(security translocate-original-path "$APP" 2>/dev/null | grep '^/' | tail -1)"   # 설명 줄은 버리고 경로 줄만
+[ -d "$ORIG" ] || ORIG=""
+SIDE="$(dirname "${ORIG:-$APP}")"
+# CutCake 앱(dmg 로 받은 앱)이 처음 실행될 때 이 스크립트를 부른다: CUTCAKE_FROM_APP=1, CUTCAKE_KIT_ZIP=앱 안의 키트 묶음.
+# 그때는 진행 상황을 창(osascript) 대신 앱에 글로 알려 준다 (3번 통로).
+FROM_APP=0; [ "$CUTCAKE_FROM_APP" = "1" ] && FROM_APP=1
+[ "$FROM_APP" = 1 ] && exec 3>&1
+say_app() { [ "$FROM_APP" = 1 ] && print -r -- "@@$1" >&3 2>/dev/null; return 0; }
+KTMP=""
+if [ -n "$CUTCAKE_KIT_ZIP" ] && [ -f "$CUTCAKE_KIT_ZIP" ]; then
+  KTMP="$(mktemp -d)"
+  if ditto -x -k "$CUTCAKE_KIT_ZIP" "$KTMP" 2>/dev/null && [ -f "$KTMP/CutCake/Review/server.py" ]; then KIT="$KTMP/CutCake"; SIDE="$KIT"; fi
+fi
+[ -f "$KIT/Review/server.py" ] || KIT="$SIDE"
+mkdir -p "$HOME/Library/Logs"; LOG="$HOME/Library/Logs/CutCake-install.log"
+exec >>"$LOG" 2>&1
+echo ""; echo "==== $(date '+%Y-%m-%d %H:%M:%S') CutCake install · kit=$KIT · from app=$FROM_APP"
+export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:$HOME/.local/bin:$PATH"
+KO=0; case "$(defaults read -g AppleLocale 2>/dev/null) $(defaults read -g AppleLanguages 2>/dev/null | sed -n 2p)" in *ko*) KO=1 ;; esac
+T() { if [ "$KO" = 1 ]; then printf "%s" "$1"; else printf "%s" "$2"; fi; }
+OPENER="Install CutCake"; OPENER_EN="the CutCake installer"         # 안내문에서 "다시 열어 주십시오" 할 프로그램 이름
+[ "$FROM_APP" = 1 ] && { OPENER="CutCake"; OPENER_EN="CutCake"; }
+WARN=()
+warn() { echo "  ! $1"; WARN+=("$1"); }
+ok() { echo "  ✓ $1"; }
+
+# ---------- 대화 상자 ----------
+# ask "글" "버튼1" "버튼2" ["버튼3"] → 누른 버튼 이름 (창을 닫거나 취소하면 빈 글)
+ask() {
+  local msg="$1"; shift
+  osascript -e 'on run a' -e 'tell me to activate' -e 'set bs to items 2 thru -1 of a' \
+    -e 'set r to display dialog (item 1 of a) with title "CutCake" buttons bs default button (count of bs)' \
+    -e 'return button returned of r' -e 'end run' -- "$msg" "$@" 2>/dev/null
+}
+STATUS_PID=""
+status_off() { [ -n "$STATUS_PID" ] && kill "$STATUS_PID" 2>/dev/null; STATUS_PID=""; }
+# status "지금 하는 일" — 진행 창을 띄워 둡니다 (다음 status 나 status_off 때 닫힘)
+status() {
+  status_off; echo "  … $1"
+  if [ "$FROM_APP" = 1 ]; then say_app "STATUS $1"; return 0; fi
+  local msg="$(T "CutCake를 설치하고 있습니다." "Installing CutCake.")
+
+$1
+
+$(T "끝나면 브라우저에 시작하기 화면이 열립니다. 이 창은 그대로 두셔도 됩니다." "When it finishes, the Get started page opens in your browser. You can leave this window open.")"
+  osascript -e 'on run a' -e 'tell me to activate' \
+    -e 'display dialog (item 1 of a) with title "CutCake" buttons {(item 2 of a)} default button 1 giving up after 3600' \
+    -e 'end run' -- "$msg" "$(T "창 숨기기" "Hide")" >/dev/null 2>&1 &
+  STATUS_PID=$!
+}
+fail() { status_off; ask "$1
+
+$(T "기록" "Log"): $LOG" "$(T "닫기" "Close")" >/dev/null; exit 1; }
+trap 'status_off; [ -n "$KTMP" ] && rm -rf "$KTMP"' EXIT
+
+# ---------- 1) 작업 폴더 정하기 ----------
+DEFAULT="$HOME/CutCake"
+# 이미 설치한 맥이면 쓰던 작업 폴더를 그대로 쓴다 (예전 기본 위치 ~/WORKS/EDIT 포함)
+OLD="$(/usr/libexec/PlistBuddy -c 'Print :WorkingDirectory' "$HOME/Library/LaunchAgents/com.edit.review.plist" 2>/dev/null)"
+if [ -n "$OLD" ] && [ -f "$OLD/Review/server.py" ]; then DEFAULT="$OLD"
+elif [ ! -e "$HOME/CutCake" ] && [ -f "$HOME/WORKS/EDIT/Review/server.py" ]; then DEFAULT="$HOME/WORKS/EDIT"; fi
+DEST="${CUTCAKE_DEST:-$DEFAULT}"
+B_CANCEL="$(T "취소" "Cancel")"; B_PICK="$(T "다른 폴더 고르기" "Choose another folder")"; B_GO="$(T "설치" "Install")"
+while true; do
+  R="$(ask "$(T "CutCake를 설치합니다." "This installs CutCake.")
+
+$(T "작업 폴더" "Work folder"): ${DEST/#$HOME/~}
+
+$(T "편집에 필요한 프로그램(ffmpeg, 보정 도구, Claude Code)을 함께 준비합니다. 처음에는 몇 분 걸립니다." "It also sets up the tools editing needs (ffmpeg, the retouch tools, Claude Code). The first install takes a few minutes.")" "$B_CANCEL" "$B_PICK" "$B_GO")"
+  case "$R" in
+    "$B_GO") break ;;
+    "$B_PICK")
+      P="$(osascript -e 'on run a' -e 'tell me to activate' -e 'POSIX path of (choose folder with prompt (item 1 of a))' -e 'end run' -- "$(T "작업 폴더를 만들 곳을 고르십시오" "Choose where to create the work folder")" 2>/dev/null)"
+      [ -n "$P" ] && DEST="${P%/}/CutCake" ;;
+    *) echo "cancelled"; say_app "CANCELLED"; exit 0 ;;
+  esac
+done
+case "$DEST" in
+  "$HOME/Desktop"*|"$HOME/Documents"*|"$HOME/Downloads"*)
+    R="$(ask "$(T "바탕화면·문서·다운로드 폴더 안에서는 맥 보안 때문에 리뷰 화면이 막힐 수 있습니다. 기본 위치를 권장합니다." "macOS privacy rules can block the review page inside Desktop, Documents or Downloads. The default location is recommended.")" "$(T "기본 위치로" "Use the default")" "$(T "그대로 진행" "Continue anyway")")"
+    [ "$R" = "$(T "그대로 진행" "Continue anyway")" ] || DEST="$DEFAULT" ;;
+esac
+mkdir -p "$DEST" || fail "$(T "폴더를 만들 수 없습니다" "Could not create the folder"): $DEST"
+ok "work folder: $DEST"
+
+# ---------- 2) 키트 파일 복사 ----------
+status "$(T "1/5 · 프로그램 파일을 넣고 있습니다" "1/5 · Copying the program files")"
+[ -f "$KIT/Review/server.py" ] || fail "$(T "설치 파일이 온전하지 않습니다. 다시 내려받아 주십시오." "The installer is incomplete. Please download it again.")"
+if [ "$KIT" != "$DEST" ]; then
+  mkdir -p "$DEST/Review"
+  cp -f "$KIT/Review/"*.py "$KIT/Review/"*.html "$DEST/Review/" || fail "$(T "프로그램 파일을 복사하지 못했습니다." "Could not copy the program files.")"
+  cp -f "$KIT/Review/"*.js "$DEST/Review/" 2>/dev/null
+  cp -f "$KIT/Review/"*.command "$DEST/Review/" 2>/dev/null
+  cp -f "$KIT/Review/facedet.swift" "$DEST/Review/" 2>/dev/null
+  cp -f "$KIT/Review/license_config.json" "$DEST/Review/" 2>/dev/null
+  # 전용 창 프로그램 (없으면 리뷰 서버가 처음 켜질 때 내려받는다)
+  if [ -f "$KIT/Review/bin/CutCakeWindow" ]; then mkdir -p "$DEST/Review/bin" && cp -f "$KIT/Review/bin/CutCakeWindow" "$DEST/Review/bin/" && chmod 755 "$DEST/Review/bin/CutCakeWindow"; fi
+  # 룩·글꼴 같은 큰 파일: 앱 옆 폴더에서 가져오고, 거기서 못 읽으면 내려받습니다
+  BIG="$SIDE"
+  if ! ls "$BIG/looks/"*/ >/dev/null 2>&1; then
+    BIG="$(mktemp -d)/x"; mkdir -p "$BIG"
+    if curl -fsSL -m 300 -o "$BIG/kit.zip" "https://github.com/rusyeng/cutcake-download/releases/latest/download/CutCake-Mac.zip" && unzip -qo "$BIG/kit.zip" "CutCake/looks/*" "CutCake/_build/*" -d "$BIG" 2>/dev/null; then
+      BIG="$BIG/CutCake"
+    else
+      warn "$(T "시네마서울 룩 파일을 넣지 못했습니다. 리뷰 화면의 업데이트를 누르면 들어옵니다." "The Cinema Seoul look files could not be added. Press Update on the review page to get them.")"
+    fi
+  fi
+  for L in "$BIG/looks/"*/; do
+    [ -d "$L" ] || continue
+    n="$(basename "$L")"; mkdir -p "$DEST/looks/$n"
+    rsync -a --exclude __pycache__ "$L" "$DEST/looks/$n/" 2>/dev/null || cp -R "$L". "$DEST/looks/$n/"
+  done
+  [ -d "$BIG/_build" ] && { mkdir -p "$DEST/_build"; cp -Rn "$BIG/_build/." "$DEST/_build/" 2>/dev/null; }
+  for f in "시작하기.md" "Start here.md" "새 프로젝트.command" "설치.command" "Install.command"; do [ -e "$KIT/$f" ] && cp -f "$KIT/$f" "$DEST/"; done
+  # 한글 이름 파일은 앱 안에 영문 이름으로 들어 있습니다 (named/map.tsv: 영문 이름 → 원래 자리).
+  # 앱 안에 한글 이름 파일이 있으면, 파인더가 압축을 풀 때 이름 꼴이 바뀌어 서명이 깨지고 맥이 앱을 열어 주지 않습니다.
+  if [ -f "$KIT/named/map.tsv" ]; then
+    while IFS=$'\t' read -r a rel; do
+      [ -n "$a" ] && [ -n "$rel" ] && [ -f "$KIT/named/$a" ] || continue
+      case "$rel" in /*|*..*) continue ;; esac
+      mkdir -p "$(dirname "$DEST/$rel")" && cp -f "$KIT/named/$a" "$DEST/$rel"
+      case "$rel" in *.command) chmod 755 "$DEST/$rel" ;; esac
+    done < "$KIT/named/map.tsv"
+  fi
+  if [ -e "$DEST/CLAUDE.md" ]; then
+    cp -f "$KIT/CLAUDE.md" "$DEST/CLAUDE.새버전.md"
+  else
+    cp -f "$KIT/CLAUDE.md" "$DEST/"
+    shasum -a 256 "$DEST/CLAUDE.md" | cut -c1-64 > "$DEST/Review/.claude_md"
+  fi
+fi
+cd "$DEST" || fail "$(T "작업 폴더를 열 수 없습니다" "Could not open the work folder"): $DEST"
+mkdir -p "RAW Footage" BGM References Exports Feedback LUTs Review/logs
+echo "이 폴더는 CutCake 작업 폴더입니다 (Install CutCake 가 만든 표시)" > Review/.workspace
+# 작업 폴더 위치를 적어 둔다: dmg 로 받은 CutCake 앱은 서명된 앱이라 자기 안에 적어 둘 수 없어 여기서 읽는다
+mkdir -p "$HOME/Library/Application Support/CutCake" 2>/dev/null && printf '%s' "$DEST" > "$HOME/Library/Application Support/CutCake/root.txt"
+chmod +x Review/*.command *.command 2>/dev/null
+xattr -dr com.apple.quarantine "$DEST" 2>/dev/null
+ok "files copied"
+
+# ---------- 3) 필요한 프로그램 ----------
+if command -v python3 >/dev/null 2>&1 && python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)' 2>/dev/null; then
+  ok "python $(python3 -V 2>&1 | cut -d' ' -f2)"
+else
+  status_off
+  xcode-select --install 2>/dev/null
+  ask "$(T "맥의 기본 개발 도구(파이썬 포함)가 필요합니다.
+
+방금 뜬 창에서 ‘설치’를 누르고, 설치가 끝나면 ‘$OPENER’를 다시 열어 주십시오." "macOS developer tools (which include Python) are needed.
+
+Press Install in the window that just appeared, then open $OPENER_EN again when it finishes.")" "$(T "확인" "OK")" >/dev/null
+  exit 1
+fi
+for b in /opt/homebrew/bin/brew /usr/local/bin/brew; do [ -x "$b" ] && eval "$($b shellenv)"; done
+if command -v ffmpeg >/dev/null 2>&1 && command -v ffprobe >/dev/null 2>&1; then
+  ok "ffmpeg"
+else
+  # Homebrew·맥 비밀번호 없이 CutCake 폴더 안에 받는다. 안 되면 이미 있는 Homebrew 로.
+  status "$(T "2/5 · 영상 도구(ffmpeg)를 받고 있습니다 (1~2분)" "2/5 · Downloading the video tool (ffmpeg, 1-2 minutes)")"
+  if python3 "$DEST/Review/fftool.py" </dev/null; then
+    export PATH="$PATH:$DEST/_build/tools/bin"
+    ok "ffmpeg (CutCake)"
+  elif command -v brew >/dev/null 2>&1 && brew install ffmpeg </dev/null; then
+    ok "ffmpeg (brew)"
+  else
+    warn "$(T "영상 도구(ffmpeg)를 받지 못했습니다. 인터넷 연결을 확인하고 ‘$OPENER’를 다시 열어 주십시오." "The video tool (ffmpeg) could not be downloaded. Check your internet connection and open $OPENER_EN again.")"
+  fi
+fi
+status "$(T "3/5 · 룩·보정 도구를 준비하고 있습니다 (처음 한 번, 1~2분)" "3/5 · Preparing the look and retouch tools (first time only, 1-2 minutes)")"
+VENV="$DEST/_build/reels_venv"
+[ -x "$VENV/bin/python" ] || { mkdir -p "$DEST/_build" && python3 -m venv "$VENV"; }
+if "$VENV/bin/python" -c "import numpy, cv2, pycapcut, PIL" 2>/dev/null || { "$VENV/bin/python" -m pip install -q --upgrade pip >/dev/null 2>&1; "$VENV/bin/python" -m pip install -q numpy "opencv-python-headless<5" "pycapcut==0.0.4" pymediainfo imageio pillow; }; then
+  ok "look tools"
+else
+  warn "$(T "룩·보정 도구를 설치하지 못했습니다. 인터넷 연결을 확인해 주십시오." "The look and retouch tools could not be installed. Check your internet connection.")"
+fi
+status "$(T "4/5 · Claude Code를 준비하고 있습니다" "4/5 · Setting up Claude Code")"
+if command -v claude >/dev/null 2>&1; then
+  ok "claude code"
+else
+  curl -fsSL https://claude.ai/install.sh | bash >/dev/null 2>&1
+  command -v claude >/dev/null 2>&1 && ok "claude code" || warn "$(T "Claude Code를 설치하지 못했습니다. 시작하기 화면에서 다시 설치할 수 있습니다." "Claude Code could not be installed. You can install it again from the Get started page.")"
+fi
+
+# ---------- 4) 리뷰 서버: 맥을 켜면 자동으로 ----------
+status "$(T "5/5 · 리뷰 화면을 켜고 있습니다" "5/5 · Starting the review page")"
+PY="$(command -v python3)"
+PL="$HOME/Library/LaunchAgents/com.edit.review.plist"
+mkdir -p "$HOME/Library/LaunchAgents"
+cat > "$PL" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.edit.review</string>
+  <key>ProgramArguments</key><array><string>$PY</string><string>$DEST/Review/server.py</string></array>
+  <key>WorkingDirectory</key><string>$DEST</string>
+  <key>EnvironmentVariables</key><dict>
+    <key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:$HOME/.local/bin:$DEST/_build/tools/bin</string>
+    <key>LANG</key><string>ko_KR.UTF-8</string>
+    <key>PYTHONIOENCODING</key><string>utf-8</string>
+  </dict>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>StandardOutPath</key><string>$DEST/Review/logs/server.log</string>
+  <key>StandardErrorPath</key><string>$DEST/Review/logs/server.log</string>
+</dict>
+</plist>
+EOF
+pids=$(lsof -ti tcp:8765 -sTCP:LISTEN 2>/dev/null); [ -n "$pids" ] && kill $pids 2>/dev/null
+launchctl unload -w "$PL" 2>/dev/null
+launchctl load -w "$PL" && ok "review server" || warn "$(T "리뷰 화면 자동 실행을 설정하지 못했습니다." "The review page could not be set to start automatically.")"
+UP=0
+for i in 1 2 3 4 5 6 7 8 9 10; do
+  curl -s -o /dev/null -m 2 http://127.0.0.1:8765/api/license && { UP=1; break; }
+  sleep 1
+done
+[ "$UP" = 1 ] || warn "$(T "리뷰 화면이 아직 켜지지 않았습니다. 잠시 뒤 http://127.0.0.1:8765 를 열어 보십시오." "The review page is not up yet. Try opening http://127.0.0.1:8765 in a moment.")"
+
+# ---------- 5) 마무리 ----------
+status_off
+# 응용 프로그램에 CutCake 아이콘을 만든다 (누르면 리뷰 화면이 전용 창으로 열린다)
+LAPP="$HOME/Applications/CutCake.app"
+# dmg 로 받은 CutCake 앱에서 부른 경우: 그 앱이 곧 아이콘이다. 따로 만들지 않는다.
+if [ "$FROM_APP" != 1 ] && mkdir -p "$LAPP/Contents/MacOS" "$LAPP/Contents/Resources" 2>/dev/null; then
+  cp -f "$DEST/Review/CutCake 열기.command" "$LAPP/Contents/MacOS/CutCake" && chmod 755 "$LAPP/Contents/MacOS/CutCake"
+  cp -f "$APP/Contents/Resources/cutcake.icns" "$LAPP/Contents/Resources/" 2>/dev/null
+  cat > "$LAPP/Contents/Info.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleName</key><string>CutCake</string>
+  <key>CFBundleIdentifier</key><string>com.cutcakeai.open</string>
+  <key>CFBundleExecutable</key><string>CutCake</string>
+  <key>CFBundleIconFile</key><string>cutcake</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>1.1.10</string>
+  <key>LSUIElement</key><true/>
+</dict></plist>
+EOF
+  # 전용 창 프로그램이 있으면 그것으로 만든다: 자기 창을 가진 진짜 앱이라 독·앱 전환기에 CutCake 로 보인다
+  NBIN="$DEST/Review/bin/CutCakeWindow"
+  if [ -f "$NBIN" ]; then
+    cp -f "$NBIN" "$LAPP/Contents/MacOS/CutCake" && chmod 755 "$LAPP/Contents/MacOS/CutCake"
+    printf '%s' "$DEST" > "$LAPP/Contents/Resources/root.txt"
+    cat > "$LAPP/Contents/Info.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleName</key><string>CutCake</string>
+  <key>CFBundleDisplayName</key><string>CutCake</string>
+  <key>CFBundleIdentifier</key><string>com.cutcakeai.app</string>
+  <key>CFBundleExecutable</key><string>CutCake</string>
+  <key>CFBundleIconFile</key><string>cutcake</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>1.1.10</string>
+  <key>CFBundleVersion</key><string>1.1.10</string>
+  <key>LSMinimumSystemVersion</key><string>11.0</string>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>NSPrincipalClass</key><string>NSApplication</string>
+  <key>CFBundleDevelopmentRegion</key><string>en</string>
+  <key>CFBundleLocalizations</key><array><string>ko</string><string>en</string></array>
+  <key>CFBundleAllowMixedLocalizations</key><true/>
+  <key>NSAppTransportSecurity</key><dict>
+    <key>NSAllowsLocalNetworking</key><true/>
+    <key>NSAllowsArbitraryLoadsInWebContent</key><true/>
+  </dict>
+</dict></plist>
+EOF
+    xattr -dr com.apple.quarantine "$LAPP" "$NBIN" 2>/dev/null
+    touch "$LAPP"
+  fi
+  rm -rf "$DEST/CutCake.app"; cp -R "$LAPP" "$DEST/CutCake.app" 2>/dev/null
+  DX="$HOME/Desktop/CutCake.app/Contents/MacOS/CutCake"   # 바탕화면 아이콘: 없으면 만들고, 예전 방식(스크립트)이면 전용 창으로 바꾼다
+  if [ ! -e "$HOME/Desktop/CutCake.app" ]; then cp -R "$LAPP" "$HOME/Desktop/CutCake.app" 2>/dev/null
+  elif [ -f "$NBIN" ] && [ "$(head -c 2 "$DX" 2>/dev/null)" = "#!" ]; then rm -rf "$HOME/Desktop/CutCake.app"; cp -R "$LAPP" "$HOME/Desktop/CutCake.app" 2>/dev/null; fi
+  ok "launcher: $LAPP"
+fi
+if [ "$FROM_APP" = 1 ]; then
+  # 앱에서 부른 경우: 시작하기 화면은 앱이 자기 창에 연다. 확인이 필요한 것이 있을 때만 알림을 띄운다.
+  say_app "DONE $DEST"
+  if [ ${#WARN[@]} -gt 0 ]; then
+    MSG="$(T "CutCake 준비가 끝났습니다. 다만 확인이 필요한 것이 있습니다." "CutCake is ready, but a few things need attention."):"
+    for w in "${WARN[@]}"; do MSG="$MSG
+
+· $w"; done
+    ask "$MSG" "$(T "확인" "OK")" >/dev/null
+  fi
+else
+# 화면 열기는 뒤에서 한다: 여는 명령이 끝나지 않는 맥에서도 설치가 마무리 안내까지 가게
+( zsh "$DEST/Review/CutCake 열기.command" /setup 2>/dev/null || open "http://127.0.0.1:8765/setup" ) >/dev/null 2>&1 &
+sleep 2
+MSG="$(T "설치가 끝났습니다." "CutCake is installed.")
+
+$(T "방금 열린 ‘시작하기’ 화면에서 AI를 연결하고, 리뷰 화면에서 ‘새 영상’을 누르면 됩니다." "On the Get started page that just opened, connect your AI, then press New video on the review page.")
+
+$(T "다음부터는 바탕화면의 CutCake 아이콘을 누르면 열립니다. 아이콘은 응용 프로그램과 작업 폴더에도 있습니다." "Next time, open the CutCake icon on your Desktop. The same icon is also in Applications and in your work folder.")
+
+$(T "작업 폴더" "Work folder"): ${DEST/#$HOME/~}"
+if [ ${#WARN[@]} -gt 0 ]; then
+  MSG="$MSG
+
+$(T "확인이 필요한 것" "Needs attention"):"
+  for w in "${WARN[@]}"; do MSG="$MSG
+· $w"; done
+fi
+R="$(ask "$MSG" "$(T "작업 폴더 열기" "Open the work folder")" "$(T "닫기" "Close")")"
+[ "$R" = "$(T "작업 폴더 열기" "Open the work folder")" ] && open "$DEST"
+fi
+echo "==== done (warnings: ${#WARN[@]})"
+exit 0
