@@ -1,4 +1,4 @@
-# 윈도우 새 설치에서 링크로 받기·간편 모드가 되는지 보는 진단용 (시험 브랜치에서만 돈다)
+# 새 설치에서 링크로 받기가 되는지 보는 진단용 (시험 브랜치에서만 돈다)
 name: Win diag
 on:
   push:
@@ -6,12 +6,12 @@ on:
 permissions:
   contents: read
 jobs:
-  diag:
+  win:
     runs-on: windows-latest
-    timeout-minutes: 40
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-      - name: Install and try the link tool
+      - name: Install, put the fixed files in, try link downloads
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -19,113 +19,54 @@ jobs:
           $ErrorActionPreference = 'Continue'
           $env:PSModulePath = [Environment]::GetEnvironmentVariable('PSModulePath', 'Machine')
           gh release download v1.3.0 -p CutCake-Windows-Setup.exe -R $env:GITHUB_REPOSITORY -O setup.exe
-          $sw = [Diagnostics.Stopwatch]::StartNew()
           $p = Start-Process (Join-Path $PWD 'setup.exe') -ArgumentList '/S' -PassThru
-          if (-not $p.WaitForExit(25 * 60 * 1000)) { Write-Output "RESULT install: STILL RUNNING"; Stop-Process -Id $p.Id -Force } else { Write-Output "RESULT install: exit $($p.ExitCode) after $([math]::Round($sw.Elapsed.TotalSeconds))s" }
+          if (-not $p.WaitForExit(25 * 60 * 1000)) { Write-Output "RESULT install: STILL RUNNING"; Stop-Process -Id $p.Id -Force } else { Write-Output "RESULT install: exit $($p.ExitCode)" }
           $inst = Join-Path $env:USERPROFILE 'CutCake'; $rt = Join-Path $env:LOCALAPPDATA 'CutCake\runtime'; $py = Join-Path $rt 'python\python.exe'
-          Write-Output "RESULT os: $((Get-CimInstance Win32_OperatingSystem).Caption) user=$env:USERNAME"
-          & $py -c "import sys; print('RESULT python', sys.version.split()[0], sys.executable)"
-          $o = & $py -m pip --version 2>&1; Write-Output "RESULT pip: exit $LASTEXITCODE $($o | Select-Object -First 1)"
-          Write-Output "RESULT runtime pth: $((Get-ChildItem (Join-Path $rt 'python') -Filter '*._pth' | ForEach-Object Name) -join ',')"
-          for ($i = 0; $i -lt 40; $i++) { try { $r = Invoke-WebRequest 'http://127.0.0.1:8765/api/license' -UseBasicParsing -TimeoutSec 5; Write-Output "RESULT server: $($r.Content.Substring(0, [Math]::Min(90, $r.Content.Length)))"; break } catch { Start-Sleep 2 } }
-          Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*server.py*' } | ForEach-Object { Write-Output "RESULT server process: $($_.Name) | $($_.ExecutablePath) | $($_.CommandLine)" }
-          Write-Output "RESULT build dir: $((Get-ChildItem (Join-Path $inst '_build') -ErrorAction SilentlyContinue | ForEach-Object Name) -join ',')"
-
-          Write-Output "=== put the fixed files in and restart the server ==="
+          for ($i = 0; $i -lt 40; $i++) { try { $r = Invoke-WebRequest 'http://127.0.0.1:8765/api/license' -UseBasicParsing -TimeoutSec 5; Write-Output "RESULT server: up"; break } catch { Start-Sleep 3 } }
           Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*server.py*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
           Start-Sleep 2
-          foreach ($f in @('linkdl.py', 'easy.html', 'index.html')) { Copy-Item (Join-Path $env:GITHUB_WORKSPACE "diag\$f") (Join-Path $inst "Review\$f") -Force }
+          foreach ($f in @('linkdl.py', 'easy.html', 'index.html', 'server.py')) { Copy-Item (Join-Path $env:GITHUB_WORKSPACE "diag\$f") (Join-Path $inst "Review\$f") -Force }
+          $env:PYTHONUTF8 = '1'
+          Write-Output "=== link test (program's own python) ==="
+          & $py (Join-Path $env:GITHUB_WORKSPACE 'diag\linktest.py') $inst fresh 2>&1 | ForEach-Object { Write-Output "$_" }
+          Write-Output "=== through the running program ==="
           Start-Process (Join-Path $rt 'python\pythonw.exe') -ArgumentList "`"$inst\Review\server.py`"" -WorkingDirectory $inst
           for ($i = 0; $i -lt 30; $i++) { try { $r = Invoke-WebRequest 'http://127.0.0.1:8765/api/license' -UseBasicParsing -TimeoutSec 5; Write-Output "RESULT server restarted: up"; break } catch { Start-Sleep 2 } }
-          Write-Output "=== each way of getting the tool, on Windows ==="
-          $code = @"
-          import sys, shutil, time, subprocess
-          sys.path.insert(0, r'$inst\Review')
-          import linkdl
-          from pathlib import Path
-          print('RESULT py for tool:', linkdl._py(), linkdl._py_version())
-          for name, get in (('pip', linkdl._get_pip), ('pypi', linkdl._get_pypi), ('github', linkdl._get_github)):
-              d = Path(r'$inst\_build') / ('t_' + name); shutil.rmtree(d, ignore_errors=True); d.mkdir(parents=True)
-              t = time.time()
-              try:
-                  get(d); why = []
-                  ok = linkdl._has_tool(d, why)
-                  e = linkdl._env(); e['PYTHONPATH'] = str(d)
-                  v = subprocess.run([linkdl._py(), '-m', 'yt_dlp', '--version'], capture_output=True, env=e, text=True).stdout.strip()
-                  print('RESULT way %s: %s version %s certifi=%s marker=%s %.0fs %s' % (name, 'OK' if ok else 'NOT OK', v, (d / 'certifi').is_dir(), (d / linkdl.NOCERT).exists(), time.time() - t, why))
-              except Exception as ex:
-                  print('RESULT way %s: EXC %r' % (name, ex))
-              shutil.rmtree(d, ignore_errors=True)
-          def boom(m):
-              def f(new): raise RuntimeError(m)
-              return f
-          real = (linkdl._get_pip, linkdl._get_pypi, linkdl._get_github)
-          for label, a, b, c in (('pip blocked', boom('pip exit 1 CERTIFICATE_VERIFY_FAILED'), None, None), ('pip+pypi blocked', boom('x timed out'), boom('urlopen error timed out'), None), ('all blocked', boom('Connection timed out'), boom('getaddrinfo failed'), boom('timed out'))):
-              shutil.rmtree(linkdl.TOOLS, ignore_errors=True)
-              linkdl._get_pip, linkdl._get_pypi, linkdl._get_github = a or real[0], b or real[1], c or real[2]
-              r = linkdl._install()
-              print('RESULT case %s: installed=%s msg=%s' % (label, r, (linkdl._tool_err['msg'] or '-')[:40]))
-          shutil.rmtree(linkdl.TOOLS, ignore_errors=True)
-          "@
-          $code = ($code -split "`n" | ForEach-Object { $_ -replace '^          ', '' }) -join "`n"
-          Set-Content -Encoding utf8 (Join-Path $env:RUNNER_TEMP 'ways.py') $code
-          $env:PYTHONUTF8 = '1'; & $py (Join-Path $env:RUNNER_TEMP 'ways.py') 2>&1 | ForEach-Object { Write-Output "$_" }
-          Write-Output "--- linktools.log"; Get-Content (Join-Path $inst 'Review\logs\linktools.log') -Encoding UTF8 -ErrorAction SilentlyContinue | Select-Object -Last 14
-
-          Write-Output "=== the same install command the program runs ==="
-          $new = Join-Path $inst '_build\linktools.diag'
-          $sw = [Diagnostics.Stopwatch]::StartNew()
-          $o = & $py -m pip install --disable-pip-version-check --no-warn-script-location --target $new yt-dlp certifi 2>&1
-          Write-Output "RESULT pip install: exit $LASTEXITCODE after $([math]::Round($sw.Elapsed.TotalSeconds))s"
-          $o | Select-Object -Last 6 | ForEach-Object { Write-Output "  pip: $_" }
-          $env:PYTHONPATH = $new
-          $sw = [Diagnostics.Stopwatch]::StartNew()
-          $o = & $py -c "import yt_dlp.YoutubeDL, yt_dlp.__main__, certifi, yt_dlp.version as v; print('ok', v.__version__)" 2>&1
-          Write-Output "RESULT tool import: exit $LASTEXITCODE after $([math]::Round($sw.Elapsed.TotalSeconds,1))s $($o | Select-Object -Last 1)"
-          $env:PYTHONPATH = $null
-
-          Write-Output "=== through the program (what the Get button does) ==="
-          $body = '{"url":"https://www.youtube.com/watch?v=jTSn2pwW4Hs","kind":"raw","project":"diag","mine":true}'
-          try {
-            $r = Invoke-RestMethod 'http://127.0.0.1:8765/api/link' -Method Post -ContentType 'application/json' -Body $body -TimeoutSec 30
-            Write-Output "RESULT link start: $($r | ConvertTo-Json -Compress)"
-            $id = $r.id; $last = ''
-            for ($i = 0; $i -lt 150 -and $id; $i++) {
-              Start-Sleep 3
-              $s = Invoke-RestMethod "http://127.0.0.1:8765/api/link?id=$id" -TimeoutSec 15
-              $now = "$($s.state)/$($s.step)/$($s.progress)"
-              if ($now -ne $last) { Write-Output "  link: $now $($s.error)"; $last = $now }
-              if ($s.state -ne 'running') { Write-Output "RESULT link end: $($s | ConvertTo-Json -Compress)"; break }
-            }
-          } catch { Write-Output "RESULT link call failed: $_" }
-          Write-Output "RESULT linktools dir: $((Get-ChildItem (Join-Path $inst '_build') -ErrorAction SilentlyContinue | ForEach-Object Name) -join ',')"
-          Write-Output "RESULT raw folder: $((Get-ChildItem (Join-Path $inst 'RAW Footage\diag') -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Name) $($_.Length)" }) -join ' | ')"
-
-          Write-Output "=== same thing when the folder and the temp path have Korean names (like a Korean Windows user name) ==="
-          $k = 'C:\사용자 김찬호'; New-Item -ItemType Directory -Force "$k\Temp" | Out-Null
-          Copy-Item $inst "$k\CutCake" -Recurse -Force
-          Remove-Item "$k\CutCake\_build\linktools*" -Recurse -Force -ErrorAction SilentlyContinue
-          $env:REVIEW_PORT = '8791'; $env:TEMP = "$k\Temp"; $env:TMP = "$k\Temp"
-          Start-Process (Join-Path $rt 'python\pythonw.exe') -ArgumentList "`"$k\CutCake\Review\server.py`"" -WorkingDirectory "$k\CutCake"
-          $env:REVIEW_PORT = $null
-          for ($i = 0; $i -lt 30; $i++) { try { $r = Invoke-WebRequest 'http://127.0.0.1:8791/api/license' -UseBasicParsing -TimeoutSec 5; Write-Output "RESULT korean-path server: up"; break } catch { Start-Sleep 2 } }
-          try {
-            $r = Invoke-RestMethod 'http://127.0.0.1:8791/api/link' -Method Post -ContentType 'application/json' -Body $body -TimeoutSec 30
-            $id = $r.id; $last = ''
-            for ($i = 0; $i -lt 150 -and $id; $i++) {
-              Start-Sleep 3
-              $s = Invoke-RestMethod "http://127.0.0.1:8791/api/link?id=$id" -TimeoutSec 15
-              $now = "$($s.state)/$($s.step)/$($s.progress)"
-              if ($now -ne $last) { Write-Output "  korean-path link: $now $($s.error)"; $last = $now }
-              if ($s.state -ne 'running') { Write-Output "RESULT korean-path link end: step=$($s.step) error=$($s.error)"; break }
-            }
-          } catch { Write-Output "RESULT korean-path link call failed: $_" }
-          Write-Output "RESULT korean-path build dir: $((Get-ChildItem "$k\CutCake\_build" -ErrorAction SilentlyContinue | ForEach-Object Name) -join ',')"
-
-          Write-Output "=== easy mode (first start) ==="
-          try { $r = Invoke-WebRequest 'http://127.0.0.1:8765/' -UseBasicParsing -MaximumRedirection 0 -TimeoutSec 10 -ErrorAction SilentlyContinue; Write-Output "RESULT / : HTTP $($r.StatusCode) location=$($r.Headers.Location)" } catch { Write-Output "RESULT / : $($_.Exception.Response.StatusCode.value__) $($_.Exception.Response.Headers.Location)" }
-          try { $r = Invoke-WebRequest 'http://127.0.0.1:8765/easy' -UseBasicParsing -TimeoutSec 10; Write-Output "RESULT /easy : HTTP $($r.StatusCode) $($r.Content.Length) bytes" } catch { Write-Output "RESULT /easy failed: $_" }
-          try { $r = Invoke-WebRequest 'http://127.0.0.1:8765/api/setup/status' -UseBasicParsing -TimeoutSec 60; Write-Output "RESULT setup status: $($r.Content.Substring(0, [Math]::Min(1500, $r.Content.Length)))" } catch { Write-Output "RESULT setup status failed: $_" }
-          try { $r = Invoke-WebRequest 'http://127.0.0.1:8765/api/jobs' -UseBasicParsing -TimeoutSec 20; Write-Output "RESULT jobs: $($r.Content.Substring(0, [Math]::Min(300, $r.Content.Length)))" } catch { Write-Output "RESULT jobs failed: $_" }
-          Write-Output "--- logs"; Get-ChildItem (Join-Path $inst 'Review\logs') -ErrorAction SilentlyContinue | ForEach-Object { Write-Output "  $($_.Name) $($_.Length)" }
-          Write-Output "--- server.log"; Get-Content (Join-Path $inst 'Review\logs\server.log') -Tail 40 -Encoding UTF8 -ErrorAction SilentlyContinue
+          function Link($url, $label) {
+            $body = @{ url = $url; kind = 'ref'; project = '' } | ConvertTo-Json
+            try { $r = Invoke-RestMethod 'http://127.0.0.1:8765/api/link' -Method Post -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($body)) -TimeoutSec 30 } catch { Write-Output "RESULT api $label start failed: $_"; return }
+            $t = Get-Date
+            while ($r.state -eq 'running' -and ((Get-Date) - $t).TotalSeconds -lt 420) { Start-Sleep 2; $r = Invoke-RestMethod ("http://127.0.0.1:8765/api/link?id=" + $r.id) -TimeoutSec 30 }
+            Write-Output "RESULT api ${label}: state=$($r.state) step=$($r.step) file=$($r.name) size=$($r.size) error=$($r.error) | en=$($r.error_en)"
+          }
+          Link 'https://github.com/mediaelement/mediaelement-files/raw/master/big_buck_bunny.mp4' 'direct mp4'
+          Link 'https://www.youtube.com/watch?v=jNQXAC9IVRw' 'youtube'
+          Link 'https://example.com/nothing-here' 'no video page'
+          Link 'not a link' 'bad text'
+          Write-Output "--- server.log tail"; Get-Content (Join-Path $inst 'Review\server.log') -Encoding UTF8 -ErrorAction SilentlyContinue | Select-Object -Last 12
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Link downloads on a Mac (stock Python 3.9, then a new Python)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set +e
+          NEWPY="$(command -v python3.12)"
+          echo "RESULT os: $(sw_vers -productVersion) $(uname -m) | stock python: $(/usr/bin/python3 -V 2>&1) | new python: $($NEWPY -V 2>&1)"
+          gh release download v1.3.0 -p CutCake-Mac.zip -R "$GITHUB_REPOSITORY" -O "$RUNNER_TEMP/mac.zip"
+          mkdir -p "$RUNNER_TEMP/x" && ditto -x -k "$RUNNER_TEMP/mac.zip" "$RUNNER_TEMP/x"
+          KIT="$(find "$RUNNER_TEMP/x" -type d -path '*Contents/Resources/kit' | head -1)"
+          for V in old new; do
+            ROOT="$RUNNER_TEMP/root $V 한글"
+            mkdir -p "$ROOT/_build" && cp -R "$KIT/Review" "$ROOT/Review"
+            for f in linkdl.py easy.html index.html server.py; do cp "diag/$f" "$ROOT/Review/$f"; done
+            if [ "$V" = old ]; then /usr/bin/python3 -m venv "$ROOT/_build/reels_venv"; else "$NEWPY" -m venv "$ROOT/_build/reels_venv"; fi
+            echo "=== Mac, $V python: $("$ROOT/_build/reels_venv/bin/python" -V 2>&1) ==="
+            PYTHONUTF8=1 "$ROOT/_build/reels_venv/bin/python" diag/linktest.py "$ROOT" fresh 2>&1
+          done

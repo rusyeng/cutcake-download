@@ -3,9 +3,12 @@
 - 레퍼런스(kind="ref"): References/<프로젝트 또는 Links>/ 에 1080p 까지 받아 분석용으로만 쓴다
 - 내 영상 다시 편집(kind="raw"): RAW Footage/<프로젝트>/ 에 가장 좋은 화질로 받아 원본처럼 쓴다
 - 받는 도구(yt-dlp)는 처음 쓸 때 이 작업 폴더(_build/linktools)에 설치하고, 실패하면 최신판으로 올린 뒤 한 번 더 해 본다
-- 도구는 세 가지 길로 받아 본다(pip → PyPI 직접 → GitHub 직접). 안 되면 이유를 Review/logs/linktools.log 에 남긴다
+- 도구는 네 가지 길로 받아 본다(pip → PyPI 직접 → GitHub 직접 → 파이썬 없이 도는 실행 파일). 안 되면 이유를 Review/logs/linktools.log 에 남긴다
+- 파이썬이 오래된 컴퓨터(맥 기본 파이썬 3.9 등)는 최신 yt-dlp 를 pip 로 받을 수 없다 → 실행 파일을 먼저 받는다
+- 유튜브는 JS 실행 도구(Node 22+ 또는 Deno)와 풀이 스크립트(yt-dlp-ejs)가 있어야 모든 화질을 받는다 → 같이 준비한다. 없어도 받기는 시도한다
 - 영상은 이 컴퓨터로만 받는다. 어디에도 다시 올리지 않는다.
 """
+import os
 import re
 import shutil
 import subprocess
@@ -36,6 +39,12 @@ MSG_TOOL_NET = "링크로 받는 도구를 내려받지 못했습니다. 이 컴
 MSG_TOOL_SSL = "링크로 받는 도구를 내려받지 못했습니다. 이 컴퓨터의 보안 프로그램이나 네트워크가 보안 연결을 바꾸고 있어 받을 수 없습니다. 다른 네트워크(휴대폰 핫스팟 등)에서 한 번만 받으면 그 뒤로는 됩니다."
 MSG_TOOL_PERM = "링크로 받는 도구를 작업 폴더에 저장하지 못했습니다. 보안 프로그램이 막았을 수 있습니다. 보안 프로그램에서 CutCake 작업 폴더를 허용한 뒤 다시 눌러 주십시오."
 MSG_TOOL_DISK = "디스크 공간이 모자라 링크로 받는 도구를 설치하지 못했습니다. 공간을 비운 뒤 다시 눌러 주십시오."
+MSG_DEST = "받은 영상을 넣을 폴더를 만들지 못했습니다. 작업 폴더에 쓸 수 있는지, 디스크 공간이 남아 있는지 확인해 주십시오."
+MSG_CANCEL = "취소했습니다."
+MSG_TIMEOUT = "시간이 너무 오래 걸려 멈췄습니다. 다시 눌러 주십시오."
+MSG_FAIL = "받지 못했습니다. 다시 눌러 주십시오."
+MSG_NOSPACE = "디스크 공간이 모자라 받지 못했습니다. 공간을 비운 뒤 다시 눌러 주십시오."
+MSG_FORMAT = "이 영상은 받을 수 있는 형식이 없습니다. 영상을 파일로 저장한 뒤 ‘파일 올리기’로 넣어 주십시오."
 MSG_TOOL_EN = {
     MSG_TOOL: "Could not set up the link downloader. Try again in a moment. If it keeps failing, save the video as a file and add it with Upload files.",
     MSG_TOOL_NET: "Could not download the link downloader. This computer cannot reach the download servers (pypi.org, github.com). Check your internet connection. If a company or school network or security software is blocking it, do it once on another network (a phone hotspot, for example) and it will work from then on.",
@@ -43,14 +52,42 @@ MSG_TOOL_EN = {
     MSG_TOOL_PERM: "Could not save the link downloader to the work folder. Security software may have blocked it. Allow the CutCake work folder in your security software, then try again.",
     MSG_TOOL_DISK: "Not enough disk space to set up the link downloader. Free some space, then try again.",
 }
-MSG_SSL = "이 컴퓨터의 보안 인증서 설정 때문에 받지 못했습니다. CutCake를 최신 버전으로 다시 설치한 뒤 눌러 주십시오."
+MSG_SSL = "이 컴퓨터의 보안 프로그램이나 네트워크가 보안 연결을 바꾸고 있어 받지 못했습니다. 다른 네트워크(휴대폰 핫스팟 등)에서 다시 눌러 주십시오. 그래도 안 되면 영상을 파일로 저장한 뒤 ‘파일 올리기’로 넣어 주십시오."
 MSG_BIG = "영상이 너무 큽니다 (4GB 초과). 파일로 받아서 폴더에 직접 넣어 주십시오."
+MSG_BADURL = "영상 주소를 붙여넣어 주십시오 (https:// 로 시작)"
+MSG_BUSY = "지금 받고 있는 영상이 끝난 뒤에 다시 눌러 주십시오."
+MSG_LOST = "받던 작업을 찾지 못했습니다. 다시 눌러 주십시오."
+MSG_EN = dict(MSG_TOOL_EN)
+MSG_EN.update({
+    MSG_LOGIN: "This video needs a sign-in, so it could not be downloaded. Save it with a screen recording, then add it with Upload files.",
+    MSG_NEED: "This video needs a sign-in.",
+    MSG_NOLOGIN: "It could not be downloaded even with the browser sign-in. Check that you are signed in to that site in a browser on this computer, then try again. If it still fails, save the video yourself and add it with Upload files.",
+    MSG_URL: "No video was found at this address. Check that it is the address of a single video.",
+    MSG_GONE: "This video cannot be viewed. It may be private or deleted.",
+    MSG_NET: "Check your internet connection, then try again.",
+    MSG_SSL: "Security software or the network on this computer is altering secure connections, so the download failed. Try again on another network (a phone hotspot, for example). If it still fails, save the video as a file and add it with Upload files.",
+    MSG_BIG: "The video is too large (over 4 GB). Download it as a file and put it in the folder yourself.",
+    MSG_DEST: "Could not create the folder for the downloaded video. Check that the work folder is writable and that there is free disk space.",
+    MSG_CANCEL: "Cancelled.",
+    MSG_TIMEOUT: "It took too long and was stopped. Try again.",
+    MSG_FAIL: "Download failed. Try again.",
+    MSG_NOSPACE: "Not enough disk space to download. Free some space, then try again.",
+    MSG_FORMAT: "This video has no downloadable format. Save the video as a file and add it with Upload files.",
+    MSG_BADURL: "Paste a video address (starting with https://)",
+    MSG_BUSY: "Try again after the current download finishes.",
+    MSG_LOST: "The download could not be found. Try again.",
+})
 
 
 TOOLS = ROOT / "_build" / "linktools"       # yt-dlp 를 여기에만 설치한다 (시스템 파이썬은 건드리지 않는다)
 LOG = HERE / "logs" / "linktools.log"       # 도구 설치 기록: 어느 경로로 받았고, 안 됐으면 왜 안 됐는지
 NOCERT = "cutcake_no_certifi.txt"           # 이 파일이 있는 설치는 certifi 없이 받은 것이다 (컴퓨터의 인증서를 쓴다)
 _tool_err = {"msg": ""}                     # 마지막 설치 실패를 사용자에게 보여 줄 글
+# 파이썬 없이 도는 공식 실행 파일 (yt-dlp 가 GitHub 에 올려 두는 것). 풀이 스크립트가 들어 있다.
+BIN_NAME = "yt-dlp.exe" if sys.platform == "win32" else "yt-dlp_macos" if sys.platform == "darwin" else "yt-dlp_linux"
+GH_LATEST = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/"
+NEW_PY = (3, 11)                            # 최신 yt-dlp 가 요구하는 파이썬 (PyPI 에 물어보지 못했을 때만 쓰는 값)
+EJS_SINCE = (2025, 11, 12)                  # 이 버전부터 --js-runtimes 를 안다
 
 
 def _log(*parts):
@@ -83,15 +120,45 @@ def _env():
     return e
 
 
+def _bin(at=None):
+    p = (Path(at) if at else TOOLS) / "bin" / BIN_NAME
+    return p if p.is_file() else None
+
+
+def _is_module(at=None):
+    return ((Path(at) if at else TOOLS) / "yt_dlp").is_dir()
+
+
+def _tool_cmd():
+    """yt-dlp 를 부르는 명령. 파이썬 모듈로 설치돼 있으면 그쪽, 아니면 실행 파일."""
+    b = _bin()
+    if b and not _is_module():
+        return [str(b)]
+    return [_py(), "-m", "yt_dlp"]
+
+
 def _has_tool(at=None, why=None):
     """yt-dlp 가 실제로 돌아가는지 본다. 빈 폴더만 남은 경우(설치가 중간에 끊긴 경우)도 걸러낸다.
     why(리스트)를 주면 안 될 때 이유를 넣어 준다."""
     try:
-        e = _env()
-        if at:
-            e["PYTHONPATH"] = str(at)
-        # 보안 인증서 묶음(certifi)도 같이 있어야 한다. 그것 없이 받을 수밖에 없었던 설치(표시 파일이 있다)만 빼고.
         base = Path(at) if at else TOOLS
+        if not base.is_dir():
+            return False
+        if not _is_module(base):
+            b = _bin(base)
+            if not b:
+                return False
+            r = subprocess.run([str(b), "--version"], capture_output=True, timeout=240, **NOWIN)   # 처음 실행은 풀리는 데 시간이 걸린다
+            if (r.returncode != 0 or not r.stdout.strip()) and why is not None:
+                why.append(_tail(r.stderr or r.stdout, 6))
+            return r.returncode == 0 and bool(r.stdout.strip())
+        e = _env()
+        e["PYTHONPATH"] = str(base)             # 이 폴더 것만 본다 (컴퓨터에 따로 깔린 yt-dlp 를 우리 것으로 착각하지 않게)
+        # 보안 인증서 묶음(certifi)도 같이 있어야 한다. 그것 없이 받을 수밖에 없었던 설치(표시 파일이 있다)만 빼고.
+        if not (base / "yt_dlp" / "__main__.py").is_file() or not ((base / NOCERT).exists() or (base / "certifi").is_dir()):
+            if why is not None:
+                why.append("파일이 빠져 있음")
+            return False
         mods = "yt_dlp.YoutubeDL, yt_dlp.__main__" + ("" if (base / NOCERT).exists() else ", certifi")
         r = subprocess.run([_py(), "-c", "import " + mods], capture_output=True, timeout=180, env=e, **NOWIN)
         if r.returncode != 0 and why is not None:
@@ -101,6 +168,19 @@ def _has_tool(at=None, why=None):
         if why is not None:
             why.append(repr(ex))
         return False
+
+
+def _tool_version(at=None):
+    """설치된 yt-dlp 의 버전 (2026, 12, 12). 모르면 ()."""
+    base = Path(at) if at else TOOLS
+    try:
+        if _is_module(base):
+            m = re.search(r"__version__\s*=\s*['\"]([\d.]+)", (base / "yt_dlp" / "version.py").read_text("utf-8", errors="replace"))
+            return tuple(int(x) for x in m.group(1).split(".")[:3]) if m else ()
+        v = (base / "bin" / "version.txt").read_text("utf-8").strip()
+        return tuple(int(x) for x in v.split(".")[:3])
+    except Exception:
+        return ()
 
 
 def _py_version():
@@ -166,6 +246,44 @@ def _pypi_wheel(name, ver):
     raise ValueError("no wheel for python %s.%s" % ver)
 
 
+def _pypi_file(name, version):
+    """PyPI 에서 그 버전의 순수 파이썬 휠 주소."""
+    import json
+    d = json.loads(_fetch("https://pypi.org/pypi/%s/%s/json" % (name, version), limit=10 << 20).decode("utf-8"))
+    for f in d.get("urls") or []:
+        if f.get("filename", "").endswith("-py3-none-any.whl"):
+            return f["url"]
+    raise ValueError("no wheel: %s %s" % (name, version))
+
+
+def _add_ejs(new: Path):
+    """유튜브 풀이 스크립트(yt-dlp-ejs)를 yt-dlp 가 정해 둔 버전으로 넣는다.
+    없어도 받기는 되지만 유튜브에서 화질이 빠질 수 있다. 실패해도 설치는 계속한다 (그때는 받을 때 GitHub 에서 가져오게 한다)."""
+    if (new / "yt_dlp_ejs").is_dir():
+        return
+    pin = None
+    for m in new.glob("yt_dlp-*.dist-info/METADATA"):
+        mm = re.search(r"^Requires-Dist:\s*yt-dlp-ejs\s*==\s*([\w.]+)", m.read_text("utf-8", errors="replace"), re.M)
+        if mm:
+            pin = mm.group(1)
+            break
+    if not pin:                                              # 옛 yt-dlp 는 이 스크립트를 쓰지 않는다
+        return
+    try:
+        _unzip(_fetch(_pypi_file("yt-dlp-ejs", pin)), new, only="yt_dlp_ejs/")
+        _log("  풀이 스크립트 yt-dlp-ejs", pin)
+        return
+    except Exception as ex:
+        _log("  풀이 스크립트 직접 받기 안 됨:", repr(ex)[:200])
+    try:
+        r = subprocess.run([_py(), "-m", "pip", "install", "-q", "--disable-pip-version-check", "--no-warn-script-location", "--no-deps",
+                            "--ignore-requires-python", "--timeout", "20", "--retries", "1", "--target", str(new), "yt-dlp-ejs==" + pin],
+                           capture_output=True, timeout=180, **NOWIN)
+        _log("  풀이 스크립트 pip:", "됨" if r.returncode == 0 else "안 됨 " + _tail(r.stderr or r.stdout, 3)[:300])
+    except Exception as ex:
+        _log("  풀이 스크립트 pip 안 됨:", repr(ex)[:200])
+
+
 def _get_pip(new: Path):
     """1) pip 로 설치 (평소 경로)"""
     r = subprocess.run([_py(), "-m", "pip", "install", "-q", "--disable-pip-version-check", "--no-warn-script-location",
@@ -173,6 +291,7 @@ def _get_pip(new: Path):
                        capture_output=True, timeout=600, **NOWIN)
     if r.returncode != 0:
         raise RuntimeError("pip exit %s\n%s" % (r.returncode, _tail(r.stderr or r.stdout)))
+    _add_ejs(new)
 
 
 def _get_pypi(new: Path):
@@ -187,18 +306,63 @@ def _get_pypi(new: Path):
     except Exception as ex:
         _log("  certifi 는 받지 못함:", repr(ex)[:200])
         (new / NOCERT).write_text("certifi 없이 설치함\n", "utf-8")
+    _add_ejs(new)
 
 
 def _get_github(new: Path):
-    """3) GitHub 의 yt-dlp 묶음에서 프로그램만 꺼낸다 (PyPI 가 막힌 네트워크)"""
+    """3) GitHub 의 yt-dlp 묶음에서 프로그램만 꺼낸다 (PyPI 가 막힌 네트워크). 풀이 스크립트도 묶음에 들어 있다."""
     import io
     import zipfile
-    data = _fetch("https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp")
-    _unzip(data, new, only="yt_dlp/")
+    data = _fetch(GH_LATEST + "yt-dlp")
+    _unzip(data, new, only=("yt_dlp/", "yt_dlp_ejs/"))
     with zipfile.ZipFile(io.BytesIO(data)) as z:             # 묶음에서는 실행 시작 파일이 맨 위에 따로 있다 → 제자리에 넣는다
         if "__main__.py" in z.namelist() and not (new / "yt_dlp" / "__main__.py").exists():
             (new / "yt_dlp" / "__main__.py").write_bytes(z.read("__main__.py"))
     (new / NOCERT).write_text("certifi 없이 설치함\n", "utf-8")
+
+
+def _get_binary(new: Path):
+    """4) 파이썬 없이 도는 공식 실행 파일을 받는다 (파이썬이 오래됐거나 위 세 길이 모두 막힌 컴퓨터).
+    받은 파일은 같은 곳에 올라와 있는 확인값(SHA-256)과 맞춰 본다."""
+    import hashlib
+    data = _fetch(GH_LATEST + BIN_NAME, timeout=40, limit=150 << 20)
+    try:
+        sums = _fetch(GH_LATEST + "SHA2-256SUMS", limit=1 << 20).decode("utf-8", errors="replace")
+        want = next((ln.split()[0] for ln in sums.splitlines() if ln.split()[1:2] == [BIN_NAME]), "")
+    except Exception as ex:
+        want = ""
+        _log("  확인값을 받지 못함:", repr(ex)[:160])
+    if want and hashlib.sha256(data).hexdigest() != want.lower():
+        raise RuntimeError("받은 실행 파일이 확인값과 다릅니다 (받다가 깨졌거나 바뀜)")
+    d = new / "bin"
+    d.mkdir(parents=True, exist_ok=True)
+    exe = d / BIN_NAME
+    exe.write_bytes(data)
+    if sys.platform != "win32":
+        exe.chmod(0o755)
+    r = subprocess.run([str(exe), "--version"], capture_output=True, timeout=240, **NOWIN)
+    v = (r.stdout or b"").decode("utf-8", errors="replace").strip()
+    if r.returncode != 0 or not re.match(r"^\d{4}\.\d+\.\d+", v):
+        raise RuntimeError("실행 파일이 돌아가지 않음\n" + _tail(r.stderr or r.stdout, 6))
+    (d / "version.txt").write_text(v.split()[0] + "\n", "utf-8")
+    _log("  실행 파일", BIN_NAME, v, "확인값 맞음" if want else "확인값 없이")
+
+
+def _old_python():
+    """이 파이썬으로는 최신 yt-dlp 를 못 받는가 (맥 기본 파이썬 3.9 등). 그러면 옛 버전만 설치돼 유튜브가 안 받아진다."""
+    ver = _py_version()
+    try:
+        import json
+        need = json.loads(_fetch("https://pypi.org/pypi/yt-dlp/json", timeout=15, limit=30 << 20).decode("utf-8"))["info"].get("requires_python")
+        return not _req_ok(need, ver)
+    except Exception:
+        return ver < NEW_PY
+
+
+def _ways():
+    if _old_python():                                        # 옛 파이썬: 실행 파일이 먼저. 안 되면 옛 버전이라도 (GitHub 묶음은 새 파이썬이 있어야 돈다)
+        return (("binary", _get_binary), ("pip", _get_pip), ("pypi", _get_pypi))
+    return (("pip", _get_pip), ("pypi", _get_pypi), ("github", _get_github), ("binary", _get_binary))
 
 
 def _tool_msg(errs):
@@ -220,7 +384,7 @@ def _install(upgrade=False):
     """yt-dlp 를 설치하거나 최신판으로 올린다. 되면 True.
     쓰던 폴더 위에 덮어쓰지 않는다: 새 폴더에 받아서 돌아가는지 확인한 다음 통째로 바꾼다.
     (덮어쓰다 끊기면 빈 폴더만 남아 다시는 받지 못하던 문제가 있었다)
-    받는 길은 세 가지를 차례로 해 본다: pip → PyPI 에서 직접 → GitHub 에서 직접. 하나가 막힌 컴퓨터에서도 받게 하려는 것이다.
+    받는 길은 네 가지를 차례로 해 본다: pip → PyPI 에서 직접 → GitHub 에서 직접 → 실행 파일. 하나가 막힌 컴퓨터에서도 받게 하려는 것이다.
     무엇이 왜 안 됐는지는 Review/logs/linktools.log 에 남긴다."""
     with _tool_lock:
         if not upgrade and _has_tool():
@@ -228,8 +392,13 @@ def _install(upgrade=False):
         had = _has_tool() if upgrade else False
         errs = []
         new = TOOLS.with_name(TOOLS.name + ".new")
+        try:                                                 # 지난번에 지우지 못한 옛 폴더 정리
+            for d in TOOLS.parent.glob(TOOLS.name + ".old-*"):
+                shutil.rmtree(d, ignore_errors=True)
+        except Exception:
+            pass
         _log("도구 %s 시작 · python %s · %s" % ("올리기" if upgrade else "설치", ".".join(map(str, _py_version())), _py()))
-        for name, get in (("pip", _get_pip), ("pypi", _get_pypi), ("github", _get_github)):
+        for name, get in _ways():
             try:
                 shutil.rmtree(new, ignore_errors=True)
                 new.mkdir(parents=True, exist_ok=True)
@@ -266,29 +435,105 @@ def clean_url(url):
 
 
 def _friendly(err):
+    if err in MSG_EN:                            # 이미 사용자에게 보여 줄 글이다
+        return err
     e = (err or "").lower()
     if "certificate_verify_failed" in e or "certificate verify failed" in e:
         return MSG_SSL
+    if "no space left" in e or "errno 28" in e or "not enough space" in e or "disk is full" in e:
+        return MSG_NOSPACE
     if any(k in e for k in ("login required", "log in", "sign in", "cookies", "rate-limit", "rate limit", "empty media response", "not available to you",
                             "available to everyone", "certain audiences", "age-restricted", "confirm your age", "inappropriate for some")):
         return MSG_LOGIN
     if "unsupported url" in e or "no video" in e or "unable to extract" in e:
         return MSG_URL
+    if "requested format is not available" in e or "no video formats found" in e:
+        return MSG_FORMAT
     if any(k in e for k in ("private", "unavailable", "removed", "404", "does not exist")):
         return MSG_GONE
     if "larger than max-filesize" in e or "max-filesize" in e:
         return MSG_BIG
     if any(k in e for k in ("timed out", "name or service", "getaddrinfo", "connection", "network", "resolve")):
         return MSG_NET
-    last = [x for x in (err or "").strip().splitlines() if x.strip()]
-    return "받지 못했습니다. " + (last[-1][:160] if last else "다시 눌러 주십시오.")
+    return MSG_FAIL
 
 
-def _run(job, url, dest: Path, best: bool, browser=""):
+def _is_youtube(url):
+    try:
+        from urllib.parse import urlparse
+        h = (urlparse(url).hostname or "").lower()
+        return h == "youtu.be" or h.endswith((".youtube.com", ".youtube-nocookie.com")) or h in ("youtube.com", "youtube-nocookie.com")
+    except Exception:
+        return False
+
+
+def _node22():
+    """유튜브 풀이에 쓸 Node (22 이상). CutCake 가 AI 연결용으로 받아 둔 것 → 컴퓨터에 깔린 것 순서."""
+    cands = []
+    try:
+        import engines
+        cands.append(engines._our_node())
+    except Exception:
+        engines = None
+    cands += [shutil.which("node"), "/opt/homebrew/bin/node", "/usr/local/bin/node"]
+    for exe in cands:
+        try:
+            if exe and os.path.exists(exe):
+                r = subprocess.run([exe, "--version"], capture_output=True, timeout=15, **NOWIN)
+                m = re.match(r"v(\d+)", (r.stdout or b"").decode("utf-8", errors="replace").strip())
+                if m and int(m.group(1)) >= 22:
+                    return exe
+        except Exception:
+            pass
+    return None
+
+
+class _LogShim:
+    def write(self, t):
+        if t.strip():
+            _log("  node:", t.strip()[:200])
+
+    def flush(self):
+        pass
+
+
+_js_tried = {"at": 0.0}
+
+
+def _js_args(job, url):
+    """유튜브 주소일 때 yt-dlp 에 넘길 JS 실행 도구 설정. 도구가 없으면 한 번 받아 본다 (안 되면 없는 채로 받는다)."""
+    if not _is_youtube(url) or _tool_version() < EJS_SINCE:
+        return []
+    args = []
+    try:
+        if not shutil.which("deno"):                         # Deno 는 yt-dlp 가 스스로 찾는다
+            node = _node22()
+            if not node and time.time() - _js_tried["at"] > 1800:      # 받기는 30분에 한 번만 해 본다
+                _js_tried["at"] = time.time()
+                job["step"] = "runtime"
+                _log("유튜브 풀이에 쓸 Node 가 없어 받습니다")
+                try:
+                    import engines
+                    engines._download_node(_LogShim())
+                except Exception as ex:
+                    _log("  Node 받기 안 됨:", repr(ex)[:300])
+                node = _node22()
+            if node:
+                args += ["--js-runtimes", "node:" + node]
+            else:
+                _log("  JS 실행 도구 없이 받습니다 (유튜브 화질이 빠질 수 있음)")
+        if _is_module() and not (TOOLS / "yt_dlp_ejs").is_dir():         # 풀이 스크립트를 같이 설치하지 못한 경우: 받을 때 가져오게 한다
+            args += ["--remote-components", "ejs:github"]
+    except Exception as ex:
+        _log("  JS 설정 안 됨:", repr(ex)[:200])
+    return args
+
+
+def _run(job, url, dest: Path, best: bool, browser="", js=()):
     """yt-dlp 한 번 실행. (받은 파일 경로 | None, 오류 글)"""
     fmt = "bv*+ba/b" if best else "bv*[height<=1080]+ba/b[height<=1080]/b"
     sort = "res:2160,vcodec:h264,ext:mp4:m4a" if best else "res:1080,vcodec:h264,ext:mp4:m4a"
-    cmd = [_py(), "-m", "yt_dlp", "--no-playlist", "--no-warnings", "--newline", "--progress", "--no-overwrites",
+    cmd = _tool_cmd() + ["--no-playlist", "--no-warnings", "--newline", "--progress", "--no-overwrites",
            "--windows-filenames", "--socket-timeout", "30", "--retries", "3", "--max-filesize", "4G",
            "-f", fmt, "-S", sort, "--merge-output-format", "mp4",
            "-o", str(dest / "%(title).70B [%(id)s].%(ext)s"),
@@ -296,6 +541,11 @@ def _run(job, url, dest: Path, best: bool, browser=""):
     ff = shutil.which("ffmpeg")
     if ff:
         cmd += ["--ffmpeg-location", str(Path(ff).parent)]
+    else:                                        # ffmpeg 를 못 찾으면 영상·소리를 합칠 수 없다 → 처음부터 합쳐져 있는 것만 받는다
+        i = cmd.index("-f")
+        cmd[i + 1] = "b" if best else "b[height<=1080]/b"
+        _log("  ffmpeg 를 찾지 못해 합쳐진 형식만 받습니다")
+    cmd += list(js)
     if browser:                                  # 이 컴퓨터 브라우저의 로그인 상태를 읽기만 한다 (저장·전송하지 않는다)
         cmd += ["--cookies-from-browser", browser]
     cmd += ["--", url]
@@ -326,7 +576,7 @@ def _run(job, url, dest: Path, best: bool, browser=""):
                 out.append(line)
         if time.time() - t0 > 1800 or job.get("cancel"):
             p.kill()
-            return None, "시간이 너무 오래 걸려 멈췄습니다. 다시 눌러 주십시오." if not job.get("cancel") else "취소했습니다."
+            return None, MSG_TIMEOUT if not job.get("cancel") else MSG_CANCEL
     p.wait()
     if p.returncode == 0 and path and Path(path).is_file():
         return path, ""
@@ -363,37 +613,71 @@ def browsers():
     return out
 
 
+def _note_fail(stage, err):
+    """받기가 안 됐을 때 yt-dlp 가 한 말을 기록에 남긴다 (사용자 화면에는 쉬운 글만 나간다)."""
+    _log("받기 안 됨(%s) · yt-dlp %s · %s\n%s" % (stage, ".".join(map(str, _tool_version())) or "?", "실행 파일" if not _is_module() else "모듈",
+                                               "\n".join("    " + x for x in (err or "").splitlines()[-8:])))
+
+
+def _fail(job, msg, **more):
+    job.update(state="failed", error=msg, error_en=MSG_EN.get(msg, ""), **more)
+
+
 def _work(job, url, dest: Path, best: bool, login=False):
     try:
         job["step"] = "tool"
         if not _install():
-            msg = _tool_err.get("msg") or MSG_TOOL
-            job.update(state="failed", error=msg, error_en=MSG_TOOL_EN.get(msg, ""))
+            _fail(job, _tool_err.get("msg") or MSG_TOOL)
             return
-        dest.mkdir(parents=True, exist_ok=True)
+        try:
+            dest.mkdir(parents=True, exist_ok=True)
+        except Exception as ex:
+            _log("받을 폴더를 만들지 못함:", dest, repr(ex)[:200])
+            _fail(job, MSG_DEST)
+            return
+        js = _js_args(job, url)
         job["step"] = "download"
-        path, err = _run(job, url, dest, best)
-        if not path and not job.get("cancel") and _friendly(err) not in (MSG_LOGIN, MSG_GONE, MSG_BIG, MSG_SSL):
-            _install(upgrade=True)               # 사이트가 바뀌어 옛 도구가 못 받는 일이 잦다 → 최신판으로 한 번 더
-            job["progress"] = 0
+        path, err = _run(job, url, dest, best, js=js)
+        if not path and js and not job.get("cancel") and re.search(r"no such option|js.runtimes|remote.components", err or "", re.I):
+            _note_fail("JS 설정", err)                 # 설정 때문에 안 된 것이면 설정 없이 한 번 더
+            js = []
             path, err = _run(job, url, dest, best)
+        if not path and not job.get("cancel") and _friendly(err) == MSG_SSL:
+            _note_fail("보안 연결", err)               # 보안 프로그램이 연결을 검사하는 컴퓨터: 인증서 묶음 대신 이 컴퓨터의 인증서로 한 번 더
+            js = list(js) + ["--compat-options", "no-certifi"]
+            job["progress"] = 0
+            path, err = _run(job, url, dest, best, js=js)
+        if not path and not job.get("cancel") and _friendly(err) not in (MSG_LOGIN, MSG_GONE, MSG_BIG, MSG_SSL, MSG_NOSPACE, MSG_TIMEOUT):
+            _note_fail("1차", err)
+            job["step"] = "tool"
+            _install(upgrade=True)               # 사이트가 바뀌어 옛 도구가 못 받는 일이 잦다 → 최신판으로 한 번 더
+            js = _js_args(job, url) + [x for x in js if x in ("--compat-options", "no-certifi")]
+            job["step"] = "download"
+            job["progress"] = 0
+            path, err = _run(job, url, dest, best, js=js)
         if not path and not job.get("cancel") and _friendly(err) == MSG_LOGIN:
             if not login:                        # 사용자가 허락하기 전에는 브라우저 로그인을 읽지 않는다
-                job.update(state="failed", error=MSG_NEED, need_login=True, browsers=browsers())
+                _note_fail("로그인 필요", err)
+                _fail(job, MSG_NEED, need_login=True, browsers=browsers())
                 return
             job["step"] = "login"
             for b in browsers():
                 if job.get("cancel"):
                     break
                 job["progress"], job["browser"] = 0, b
-                path, err = _run(job, url, dest, best, browser=b)
+                path, err = _run(job, url, dest, best, browser=b, js=js)
                 if path:
                     break
             if not path and not job.get("cancel"):
-                job.update(state="failed", error=MSG_NOLOGIN)
+                _note_fail("브라우저 로그인", err)
+                _fail(job, MSG_NOLOGIN)
                 return
         if not path:
-            job.update(state="failed", error=_friendly(err) if not job.get("cancel") else "취소했습니다.")
+            if job.get("cancel"):
+                _fail(job, MSG_CANCEL)
+            else:
+                _note_fail("마지막", err)
+                _fail(job, _friendly(err))
             return
         p = Path(path)
         try:
@@ -402,7 +686,8 @@ def _work(job, url, dest: Path, best: bool, login=False):
             rel = str(p)
         job.update(state="done", progress=100, file=rel, name=p.name, size=p.stat().st_size)
     except Exception as e:
-        job.update(state="failed", error=_friendly(str(e)))
+        _log("받기 중 오류:", repr(e)[:400])
+        _fail(job, _friendly(str(e)))
     finally:
         job.pop("proc", None)
 
@@ -410,10 +695,10 @@ def _work(job, url, dest: Path, best: bool, login=False):
 def start(url, dest: Path, best=False, login=False):
     u = clean_url(url)
     if not u:
-        return {"error": "영상 주소를 붙여넣어 주십시오 (https:// 로 시작)"}
+        return {"error": MSG_BADURL, "error_en": MSG_EN[MSG_BADURL]}
     with _lock:
         if sum(1 for j in _jobs.values() if j["state"] == "running") >= 2:
-            return {"error": "지금 받고 있는 영상이 끝난 뒤에 다시 눌러 주십시오."}
+            return {"error": MSG_BUSY, "error_en": MSG_EN[MSG_BUSY]}
         jid = uuid.uuid4().hex[:10]
         job = {"id": jid, "state": "running", "progress": 0, "error": "", "file": "", "name": "", "title": "", "step": "tool", "t": time.time()}
         _jobs[jid] = job
@@ -426,8 +711,11 @@ def start(url, dest: Path, best=False, login=False):
 def status(jid):
     j = _jobs.get(jid)
     if not j:
-        return {"state": "failed", "error": "받던 작업을 찾지 못했습니다. 다시 눌러 주십시오."}
-    return {k: v for k, v in j.items() if k not in ("proc", "cancel", "t")}
+        return {"state": "failed", "error": MSG_LOST, "error_en": MSG_EN[MSG_LOST]}
+    out = {k: v for k, v in j.items() if k not in ("proc", "cancel", "t")}
+    if out.get("error") and not out.get("error_en"):
+        out["error_en"] = MSG_EN.get(out["error"], "")
+    return out
 
 
 def cancel(jid):

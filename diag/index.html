@@ -3688,6 +3688,7 @@ async function nvLink(kind, login) {
       r = await api("/api/link?id=" + encodeURIComponent(r.id));
       if (r.state === "running" && r.step === "login") nvLinkNote(kind, L("이 컴퓨터 브라우저의 로그인으로 받는 중입니다… 허용을 묻는 창이 뜨면 허용해 주십시오", "Downloading with this computer's browser sign-in… if a prompt asks for access, allow it"));
       else if (r.state === "running") nvLinkNote(kind, r.step === "tool" ? L("받을 준비를 하는 중입니다… 처음에는 1분쯤 걸립니다", "Getting ready… the first time takes about a minute")
+        : r.step === "runtime" ? L("유튜브 영상을 받는 데 필요한 도구를 준비하는 중입니다… 처음 한 번만 1~2분 걸립니다", "Setting up what YouTube downloads need… this takes 1–2 minutes, once")
         : L(`받는 중 ${r.progress || 0}%${r.title ? " · " + r.title : ""} — 창을 닫지 말아 주십시오`, `Downloading ${r.progress || 0}%${r.title ? " · " + r.title : ""} — keep this open`));
     }
     if (r.state !== "done") throw new Error((LANG === "en" && r.error_en) || r.error || L("받지 못했습니다. 다시 눌러 주십시오", "Download failed. Try again"));
