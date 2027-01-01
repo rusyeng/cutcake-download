@@ -1,0 +1,663 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>CutCake</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="CutCake">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#111113">
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2064%2064%22%3E%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2214%22%20fill%3D%22%23141518%22/%3E%3Cg%20transform%3D%22translate%288.5%2014%29%20scale%282.1%29%22%3E%3Cpath%20d%3D%22M0%205%20L22%200%20V16%20H0%20Z%22%20fill%3D%22%23ff5c7a%22/%3E%3Cpath%20d%3D%22M0%205%20L22%200%20V4%20L0%209%20Z%22%20fill%3D%22%23ffe8cc%22/%3E%3Cpath%20d%3D%22M0%2011.5%20H22%22%20stroke%3D%22%23ffe8cc%22%20stroke-width%3D%222%22/%3E%3C/g%3E%3C/svg%3E">
+<script>
+// 홈 화면에 추가한 아이폰 앱: 화면 맨 위(시계·배터리 자리)까지 그리는데 iOS 가 안전 영역 값을 0 으로 줄 때가 있다. 그때 쓸 최소 여백을 정한다.
+(function () {
+  try {
+    var st = window.navigator.standalone === true || (window.matchMedia && matchMedia("(display-mode: standalone)").matches);
+    if (!st || !/iPhone|iPod/.test(navigator.userAgent)) return;
+    var root = document.documentElement;
+    var fix = function () {
+      var p = document.createElement("div");
+      p.style.cssText = "position:fixed;top:0;left:0;visibility:hidden;pointer-events:none;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)";
+      root.appendChild(p);
+      var cs = getComputedStyle(p), t = parseFloat(cs.paddingTop) || 0, b = parseFloat(cs.paddingBottom) || 0;
+      root.removeChild(p);
+      var sh = Math.max(screen.width, screen.height), portrait = window.innerHeight >= window.innerWidth;
+      var covers = portrait && Math.abs(sh - window.innerHeight) < 20;         // 화면 전체를 다 쓰고 있다
+      var top = covers && t < 20 ? (sh >= 852 ? 62 : sh >= 812 ? 50 : 20) : 0;
+      var bot = covers && b < 10 && sh >= 812 ? 34 : 0;
+      root.style.setProperty("--sat-min", top + "px"); root.style.setProperty("--sab-min", bot + "px");
+    };
+    fix(); window.addEventListener("resize", fix); window.addEventListener("orientationchange", function () { setTimeout(fix, 300); });
+  } catch (e) {}
+})();
+</script>
+<style>
+  :root { --bg: #111113; --panel: #17171a; --raise: #2a2a30; --line: rgba(255,255,255,.09); --text: #f3f1ed; --muted: #97948e; --dim: #6c6a66;
+    --accent: #ff5c7a; --accent-2: #ff8a6b; --green: #5fd6a4; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--text);
+    font: 15px/1.6 "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+    -webkit-font-smoothing: antialiased; word-break: keep-all; overflow-wrap: break-word; }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  .nw { white-space: nowrap; }
+  :root { --sat: max(env(safe-area-inset-top, 0px), var(--sat-min, 0px)); --sab: max(env(safe-area-inset-bottom, 0px), var(--sab-min, 0px)); --sal: env(safe-area-inset-left, 0px); --sar: env(safe-area-inset-right, 0px); }
+  .top { display: flex; align-items: center; justify-content: space-between; padding: calc(16px + var(--sat)) calc(20px + var(--sar)) 16px calc(20px + var(--sal)); max-width: 760px; margin: 0 auto; }
+  .top svg.lockup { height: 21px; width: auto; display: block; }
+  .top a { color: var(--text); font-size: 14px; font-weight: 700; text-decoration: none; padding: 9px 14px; border-radius: 99px; white-space: nowrap;
+    border: 1.5px solid rgba(255,92,122,.7); background: rgba(255,92,122,.1); }
+  .top a:hover { background: rgba(255,92,122,.2); }
+  .pro { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 22px; padding: 14px 16px; border-radius: 14px; background: var(--panel); border: 1px solid var(--line); color: var(--text); text-decoration: none; }
+  .pro:hover { border-color: rgba(255,92,122,.6); }
+  .pro b { display: block; font-size: 14.5px; }
+  .pro small { display: block; color: var(--muted); font-size: 12.5px; margin-top: 2px; }
+  .pro i { font-style: normal; color: var(--accent); font-weight: 800; white-space: nowrap; }
+  .lab { margin: 20px 2px 8px; font-size: 13.5px; font-weight: 700; color: var(--text); }
+  .lab small { font-weight: 400; color: var(--dim); margin-left: 6px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chips button { padding: 10px 14px; border-radius: 99px; border: 1px solid var(--line); background: var(--panel); color: var(--muted); font-size: 14px; white-space: nowrap; }
+  .chips button.on { border-color: var(--accent); background: rgba(255,92,122,.14); color: var(--text); font-weight: 700; }
+  main { max-width: 760px; margin: 0 auto; padding: 8px calc(20px + var(--sar)) calc(48px + var(--sab)) calc(20px + var(--sal)); }
+  h1 { font-size: clamp(24px, 6vw, 34px); line-height: 1.25; letter-spacing: -.03em; margin: 18px 0 8px; font-weight: 800; }
+  .lead { color: var(--muted); margin: 0 0 22px; font-size: 15px; }
+  .lead span, .sub span, .fine span { display: block; }
+  .drop { display: block; border: 2px dashed rgba(255,255,255,.2); border-radius: 20px; padding: 44px 20px; text-align: center; background: var(--panel); cursor: pointer; transition: border-color .15s, background .15s; }
+  .drop.over { border-color: var(--accent); background: rgba(255,92,122,.08); }
+  .drop b { display: block; font-size: 18px; margin-bottom: 6px; }
+  .drop small { color: var(--muted); font-size: 13.5px; }
+  .drop small span { display: block; }
+  .drop input { display: none; }
+  .folder { text-align: center; margin-top: 12px; }
+  .folder .ghost { border: 1px solid rgba(255,255,255,.22); background: transparent; color: var(--text, #f2f2f3); border-radius: 999px; padding: 9px 18px; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+  .folder .ghost:hover { border-color: var(--accent); }
+  .sum { color: var(--muted); font-size: 13.5px; text-align: center; margin-top: 12px; word-break: keep-all; }
+  .sum:empty { display: none; }
+  .files { max-height: 264px; overflow: auto; }
+  .files { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 6px; }
+  .files li { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 10px; background: var(--panel); font-size: 13.5px; }
+  .files li span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .files li small { color: var(--dim); white-space: nowrap; }
+  .files li button { border: 0; background: none; color: var(--dim); padding: 2px 6px; font-size: 16px; line-height: 1; }
+  .one { width: 100%; margin-top: 14px; padding: 13px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel); color: var(--text); font: inherit; }
+  .one::placeholder { color: var(--dim); }
+  .go { width: 100%; margin-top: 14px; padding: 15px; border: 0; border-radius: 14px; background: linear-gradient(135deg, var(--accent), var(--accent-2)); color: #fff; font-weight: 800; font-size: 17px; }
+  .go:disabled { opacity: .4; cursor: default; }
+  .ghost { margin-top: 10px; width: 100%; padding: 12px; border-radius: 12px; border: 1px solid var(--line); background: none; color: var(--muted); }
+  .ghost:hover { color: var(--text); }
+  .files.recent { margin-top: 0; max-height: none; }
+  .files.recent li { cursor: pointer; padding: 12px 14px; }
+  .files.recent li:hover { outline: 1px solid var(--line); }
+  .msg { margin-top: 12px; font-size: 13.5px; color: var(--muted); min-height: 20px; }
+  .msg.bad { color: #ff8fa3; }
+  .upbar { margin: 0 0 16px; padding: 16px 18px; border-radius: 16px; background: rgba(255, 92, 122, .12); border: 1px solid rgba(255, 92, 122, .45); text-align: center; }
+  .upbar p { margin: 0 0 12px; font-size: 15px; line-height: 1.6; word-break: keep-all; overflow-wrap: anywhere; }
+  .upbar p span { display: inline-block; }
+  .upbar button { padding: 12px 22px; border: 0; border-radius: 12px; background: linear-gradient(135deg, var(--accent), var(--accent-2)); color: #fff; font-weight: 800; font-size: 15.5px; }
+  .upbar button:disabled { opacity: .5; }
+  .pushbar { margin: 0 0 16px; padding: 13px 16px; border-radius: 14px; background: var(--panel); border: 1px solid var(--line); display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .pushbar p { margin: 0; flex: 1 1 200px; font-size: 14px; line-height: 1.6; color: var(--muted); word-break: keep-all; overflow-wrap: anywhere; }
+  .pushbar p span { display: inline-block; }
+  .pushbar p b { color: var(--text); font-weight: 700; }
+  .pushbar button { flex: 0 0 auto; padding: 10px 16px; border-radius: 11px; border: 1px solid rgba(255, 92, 122, .5); background: transparent; color: var(--text); font-weight: 700; font-size: 14px; }
+  .pushbar button:disabled { opacity: .5; }
+  #dcBar p { margin: 0; }
+  /* 브라우저 재생 버튼 뒤에 깔리는 어두운 그라데이션을 없앤다 (영상이 어두워졌다 밝아지는 것처럼 보인다). 버튼은 얇은 그림자로 보이게 한다 */
+  video::-webkit-media-controls-panel { background-image: none !important; filter: drop-shadow(0 0 1.5px rgba(0,0,0,.9)) drop-shadow(0 1px 3px rgba(0,0,0,.55)); }
+  .card { background: var(--panel); border-radius: 20px; padding: 26px 22px; text-align: center; }
+  .spin { width: 44px; height: 44px; margin: 4px auto 16px; border-radius: 50%; border: 4px solid rgba(255,255,255,.12); border-top-color: var(--accent); animation: sp 1s linear infinite; }
+  @keyframes sp { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .spin { animation-duration: 4s; } }
+  .stage { font-size: 18px; font-weight: 700; margin: 0 0 6px; }
+  .sub { color: var(--muted); font-size: 13.5px; margin: 0; }
+  .bar { height: 6px; border-radius: 3px; background: rgba(255,255,255,.1); overflow: hidden; margin: 16px 0 0; }
+  .bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .3s; }
+  video { width: 100%; max-height: 62vh; border-radius: 16px; background: #000; display: block; }
+  /* 재생 버튼 줄 — 영상 밖에 둔다. 영상 위에는 어떤 것도 겹치지 않는다 */
+  .pbar { display: flex; align-items: center; gap: 4px; flex-shrink: 0; min-height: 34px; padding: 0 2px; user-select: none; }
+  .pb-btn { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 10px; background: transparent; color: inherit; cursor: pointer; flex-shrink: 0; }
+  .pb-btn:hover { background: rgba(127,127,127,.18); } .pb-btn svg { width: 20px; height: 20px; fill: currentColor; }
+  .pb-time { font: 12px/1 ui-monospace, SFMono-Regular, Menlo, monospace; opacity: .7; white-space: nowrap; margin: 0 6px 0 2px; }
+  .pb-gap { flex: 1 1 auto; } .pb-seek { flex: 1 1 auto; min-width: 60px; accent-color: #ff5c7a; }
+  .pb-vol { width: 72px; flex-shrink: 1; min-width: 40px; accent-color: #ff5c7a; }
+  video:not([controls])::-webkit-media-controls { display: none !important; }
+  @media (max-width: 520px) { .pb-vol { display: none; } }
+  .vname { color: var(--dim); font-size: 12.5px; margin: 8px 2px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  textarea { width: 100%; margin-top: 16px; min-height: 96px; padding: 13px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel); color: var(--text); font: inherit; resize: vertical; }
+  textarea::placeholder { color: var(--dim); }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; }
+  .row .ghost { flex: 1; min-width: 150px; }
+  .fine { color: var(--dim); font-size: 12.5px; margin: 16px 2px 0; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<div class="top"><svg class="lockup" viewBox="0 0 690 93" role="img" aria-label="CutCake"><path d="M0.00 28.81 L126.77 0.00 V92.20 H0.00 Z" fill="#ff5c7a"/><path d="M0.00 28.81 L126.77 0.00 V23.05 L0.00 51.86 Z" fill="#ffe8cc"/><path d="M0.00 66.27 H126.77" stroke="#ffe8cc" stroke-width="11.52"/><path d="M226.93737600000003 92.38713600000003Q213.61737600000004 92.38713600000003 204.31737600000002 87.76713600000002Q195.01737600000004 83.14713600000003 190.21737600000006 73.66713600000003Q185.41737600000005 64.18713600000004 185.41737600000005 49.66713600000003Q185.41737600000005 28.30713600000003 196.15737600000006 17.68713600000003Q206.89737600000004 7.067136000000033 226.93737600000003 7.067136000000033Q238.09737600000005 7.067136000000033 246.73737600000004 10.847136000000035Q255.37737600000003 14.627136000000036 260.23737600000004 22.127136000000032Q265.09737600000005 29.62713600000003 265.09737600000005 40.78713600000003H244.09737600000005Q244.09737600000005 35.50713600000003 241.99737600000003 31.72713600000003Q239.89737600000004 27.94713600000003 236.11737600000004 25.90713600000003Q232.33737600000003 23.86713600000003 226.93737600000003 23.86713600000003Q220.21737600000003 23.86713600000003 215.89737600000004 26.627136000000032Q211.57737600000004 29.387136000000034 209.53737600000005 34.54713600000004Q207.49737600000003 39.707136000000034 207.49737600000003 47.02713600000003V52.42713600000003Q207.49737600000003 59.747136000000026 209.53737600000005 64.96713600000004Q211.57737600000004 70.18713600000004 215.83737600000006 72.88713600000003Q220.09737600000005 75.58713600000003 226.81737600000002 75.58713600000003Q232.57737600000004 75.58713600000003 236.59737600000005 73.66713600000003Q240.61737600000004 71.74713600000003 242.71737600000003 67.96713600000004Q244.81737600000002 64.18713600000004 244.81737600000002 58.90713600000003H265.09737600000005Q265.09737600000005 70.06713600000003 260.35737600000004 77.50713600000003Q255.61737600000004 84.94713600000003 247.03737600000005 88.66713600000003Q238.45737600000004 92.38713600000003 226.93737600000003 92.38713600000003ZM296.29737600000004 92.38713600000003Q286.09737600000005 92.38713600000003 280.517376 86.74713600000003Q274.93737600000003 81.10713600000003 274.93737600000003 69.46713600000002V27.707136000000034H294.61737600000004V66.70713600000003Q294.61737600000004 69.22713600000003 295.277376 71.14713600000003Q295.93737600000003 73.06713600000003 297.137376 74.38713600000003Q298.33737600000006 75.70713600000003 300.1973760000001 76.30713600000004Q302.05737600000003 76.90713600000004 304.21737600000006 76.90713600000004Q307.697376 76.90713600000004 310.33737600000006 75.28713600000003Q312.97737600000005 73.66713600000003 314.53737600000005 70.84713600000003Q316.09737600000005 68.02713600000003 316.09737600000005 64.66713600000003V27.707136000000034H335.77737600000006V90.94713600000003H319.5773760000001L318.377376 81.94713600000003H317.53737600000005Q315.377376 85.06713600000003 312.0773760000001 87.46713600000004Q308.77737600000006 89.86713600000003 304.757376 91.12713600000004Q300.73737600000004 92.38713600000003 296.29737600000004 92.38713600000003ZM370.577376 92.38713600000003Q364.457376 92.38713600000003 360.197376 90.52713600000003Q355.93737600000003 88.66713600000003 353.83737600000006 84.94713600000003Q351.73737600000004 81.22713600000003 351.73737600000004 75.94713600000003V41.98713600000003H343.457376V27.707136000000034H352.337376L356.41737600000005 9.22713600000003H371.29737600000004V27.707136000000034H383.657376V41.98713600000003H371.29737600000004V71.14713600000003Q371.29737600000004 74.50713600000003 372.61737600000004 76.30713600000003Q373.93737600000003 78.10713600000003 377.41737600000005 78.10713600000003H383.657376V90.34713600000003Q382.09737600000005 90.82713600000002 379.757376 91.36713600000002Q377.41737600000005 91.90713600000002 375.017376 92.14713600000002Q372.61737600000004 92.38713600000003 370.577376 92.38713600000003ZM431.65737600000006 92.38713600000003Q418.33737600000006 92.38713600000003 409.03737600000005 87.76713600000002Q399.73737600000004 83.14713600000003 394.93737600000003 73.66713600000003Q390.137376 64.18713600000004 390.137376 49.66713600000003Q390.137376 28.30713600000003 400.877376 17.68713600000003Q411.61737600000004 7.067136000000033 431.65737600000006 7.067136000000033Q442.817376 7.067136000000033 451.45737600000007 10.847136000000035Q460.09737600000005 14.627136000000036 464.95737600000007 22.127136000000032Q469.817376 29.62713600000003 469.817376 40.78713600000003H448.817376Q448.817376 35.50713600000003 446.71737600000006 31.72713600000003Q444.61737600000004 27.94713600000003 440.83737600000006 25.90713600000003Q437.05737600000003 23.86713600000003 431.65737600000006 23.86713600000003Q424.93737600000003 23.86713600000003 420.61737600000004 26.627136000000032Q416.29737600000004 29.387136000000034 414.257376 34.54713600000004Q412.21737600000006 39.707136000000034 412.21737600000006 47.02713600000003V52.42713600000003Q412.21737600000006 59.747136000000026 414.257376 64.96713600000004Q416.29737600000004 70.18713600000004 420.55737600000003 72.88713600000003Q424.817376 75.58713600000003 431.53737600000005 75.58713600000003Q437.29737600000004 75.58713600000003 441.3173760000001 73.66713600000003Q445.33737600000006 71.74713600000003 447.4373760000001 67.96713600000004Q449.53737600000005 64.18713600000004 449.53737600000005 58.90713600000003H469.817376Q469.817376 70.06713600000003 465.0773760000001 77.50713600000003Q460.33737600000006 84.94713600000003 451.757376 88.66713600000003Q443.17737600000004 92.38713600000003 431.65737600000006 92.38713600000003ZM497.657376 92.38713600000003Q493.697376 92.38713600000003 489.917376 91.60713600000003Q486.137376 90.82713600000002 483.077376 88.84713600000003Q480.017376 86.86713600000003 478.217376 83.38713600000003Q476.417376 79.90713600000004 476.417376 74.62713600000004Q476.417376 67.78713600000003 479.297376 63.46713600000003Q482.17737600000004 59.14713600000003 487.637376 56.68713600000003Q493.097376 54.22713600000003 500.837376 53.26713600000003Q508.577376 52.30713600000003 518.177376 52.30713600000003V48.34713600000003Q518.177376 45.58713600000003 517.0973759999999 43.72713600000003Q516.017376 41.86713600000003 513.917376 40.847136000000035Q511.817376 39.82713600000003 508.337376 39.82713600000003Q505.217376 39.82713600000003 502.877376 40.54713600000003Q500.537376 41.26713600000003 499.337376 42.64713600000003Q498.137376 44.02713600000003 498.137376 45.94713600000003V47.02713600000003H478.93737600000003Q478.817376 46.42713600000003 478.817376 46.00713600000003Q478.817376 45.58713600000003 478.817376 44.86713600000003Q478.817376 39.22713600000003 482.35737600000004 35.02713600000003Q485.897376 30.82713600000003 492.49737600000003 28.547136000000034Q499.097376 26.267136000000036 508.457376 26.267136000000036Q517.2173760000001 26.267136000000036 523.757376 28.427136000000033Q530.297376 30.58713600000003 534.077376 35.02713600000003Q537.857376 39.46713600000003 537.857376 46.66713600000003V73.66713600000003Q537.857376 75.70713600000003 538.997376 76.90713600000004Q540.137376 78.10713600000003 541.817376 78.10713600000003H545.897376V90.22713600000003Q544.577376 90.82713600000002 541.757376 91.60713600000003Q538.937376 92.38713600000003 534.977376 92.38713600000003Q530.897376 92.38713600000003 527.837376 91.36713600000003Q524.777376 90.34713600000003 522.797376 88.48713600000004Q520.817376 86.62713600000004 520.097376 84.10713600000003H519.257376Q516.977376 86.50713600000003 513.9173760000001 88.42713600000003Q510.85737600000004 90.34713600000003 506.83737600000006 91.36713600000003Q502.817376 92.38713600000003 497.657376 92.38713600000003ZM504.977376 78.82713600000002Q507.85737600000004 78.82713600000002 510.257376 77.98713600000002Q512.657376 77.14713600000003 514.397376 75.64713600000003Q516.137376 74.14713600000003 517.157376 71.98713600000002Q518.177376 69.82713600000002 518.177376 67.30713600000003V63.107136000000025Q511.337376 63.107136000000025 506.417376 64.06713600000003Q501.49737600000003 65.02713600000003 498.85737600000004 67.06713600000003Q496.217376 69.10713600000003 496.217376 72.22713600000003Q496.217376 74.50713600000003 497.35737600000004 76.00713600000003Q498.49737600000003 77.50713600000003 500.417376 78.16713600000003Q502.337376 78.82713600000002 504.977376 78.82713600000002ZM551.5373760000001 90.94713600000003V3.947136000000029H571.2173760000001V53.14713600000003L592.5773760000001 27.707136000000034H615.617376L593.1773760000001 52.78713600000003L616.4573760000001 90.94713600000003H594.017376L579.977376 66.34713600000003L571.2173760000001 74.86713600000003V90.94713600000003ZM653.297376 92.38713600000003Q642.497376 92.38713600000003 634.9373760000001 88.84713600000003Q627.377376 85.30713600000003 623.357376 77.98713600000002Q619.3373760000001 70.66713600000003 619.3373760000001 59.26713600000003Q619.3373760000001 48.10713600000003 623.297376 40.78713600000003Q627.257376 33.46713600000003 634.6973760000001 29.867136000000034Q642.137376 26.267136000000036 652.577376 26.267136000000036Q662.897376 26.267136000000036 670.037376 29.747136000000033Q677.177376 33.22713600000003 680.897376 40.42713600000003Q684.617376 47.62713600000003 684.617376 59.02713600000003V63.22713600000003H639.257376Q639.257376 68.26713600000002 640.6973760000001 71.74713600000003Q642.137376 75.22713600000003 645.137376 77.02713600000003Q648.137376 78.82713600000002 653.177376 78.82713600000002Q656.177376 78.82713600000002 658.4573760000001 78.10713600000003Q660.737376 77.38713600000003 662.297376 76.00713600000003Q663.857376 74.62713600000004 664.6973760000001 72.70713600000003Q665.537376 70.78713600000003 665.537376 68.38713600000003H684.617376Q684.617376 74.14713600000003 682.517376 78.64713600000003Q680.417376 83.14713600000003 676.337376 86.20713600000002Q672.257376 89.26713600000002 666.4373760000001 90.82713600000002Q660.617376 92.38713600000003 653.297376 92.38713600000003ZM639.377376 52.30713600000003H664.577376Q664.577376 49.18713600000003 663.797376 46.847136000000035Q663.017376 44.50713600000003 661.517376 42.94713600000003Q660.017376 41.387136000000034 657.917376 40.60713600000003Q655.817376 39.82713600000003 653.057376 39.82713600000003Q648.737376 39.82713600000003 645.857376 41.267136000000036Q642.977376 42.707136000000034 641.4173760000001 45.46713600000003Q639.857376 48.22713600000003 639.377376 52.30713600000003Z" fill="#ffffff"/></svg><a href="/?pro=1" id="proLink">전문가 모드 →</a></div>
+<main>
+  <div class="upbar" id="upBar" hidden><p id="upText"></p><button id="upGo" type="button"></button></div>
+  <div class="upbar" id="dcBar" hidden><p id="dcText"></p></div>
+  <div class="pushbar" id="pushBar" hidden><p id="pushText"></p><button id="pushGo" type="button" hidden></button></div>
+  <section id="sNeed" hidden>
+    <h1 id="needH"></h1>
+    <p class="lead" id="needP"></p>
+    <button class="go" id="needGo"></button>
+  </section>
+
+  <section id="sNew" hidden>
+    <h1 id="newH"></h1>
+    <p class="lead" id="newP"></p>
+    <label class="drop" id="drop"><b id="dropB"></b><small id="dropS"></small><input type="file" id="pick" multiple accept="video/*,audio/*,image/*,.mov,.mp4,.m4v,.mxf,.mts,.avi,.mkv,.wav,.mp3,.m4a,.jpg,.jpeg,.png,.heic,.arw,.cr2,.cr3,.nef,.raf,.dng,.orf,.rw2"></label>
+    <div class="folder"><button type="button" class="ghost" id="pickDirBtn"></button><input type="file" id="pickDir" webkitdirectory multiple hidden></div>
+    <div class="sum" id="sum"></div>
+    <ul class="files" id="files"></ul>
+    <div class="lab" id="kindLab"></div>
+    <div class="chips" id="kinds"></div>
+    <div class="lab" id="briefLab"></div>
+    <input class="one" id="brief" maxlength="300" style="margin-top:0">
+    <button class="go" id="make" disabled></button>
+    <div class="msg" id="newMsg"></div>
+    <div id="recent" hidden><div class="lab" id="recentLab"></div><ul class="files recent" id="recentList"></ul></div>
+    <a class="pro" href="/?pro=1"><span><b class="proB"></b><small class="proS"></small></span><i>→</i></a>
+    <a class="pro guide" target="_blank" rel="noopener"><span><b class="gdB"></b><small class="gdS"></small></span><i>→</i></a>
+  </section>
+
+  <section id="sWork" hidden>
+    <div class="card">
+      <div class="spin" id="spin"></div>
+      <p class="stage" id="stage"></p>
+      <p class="sub" id="workSub"></p>
+      <div class="bar" id="bar" hidden><i></i></div>
+    </div>
+    <button class="ghost" id="cancel"></button>
+    <button class="ghost" id="retry" hidden></button>
+  </section>
+
+  <section id="sDone" hidden>
+    <video id="vid" playsinline></video>
+    <div class="pbar" id="pbar"></div>
+    <div class="vname" id="vname"></div>
+    <textarea id="fb"></textarea>
+    <button class="go" id="again" disabled></button>
+    <div class="row">
+      <button class="ghost" id="openDir"></button>
+      <button class="ghost" id="newOne"></button>
+    </div>
+    <div class="msg" id="doneMsg"></div>
+    <a class="pro" href="/?pro=1"><span><b class="proB"></b><small class="proS"></small></span><i>→</i></a>
+    <a class="pro guide" target="_blank" rel="noopener"><span><b class="gdB"></b><small class="gdS"></small></span><i>→</i></a>
+  </section>
+</main>
+<script>
+"use strict";
+const LANG = (() => { try { const s = localStorage.getItem("review.lang"); if (s) return s; } catch (e) {} return (navigator.language || "").toLowerCase().startsWith("ko") ? "ko" : "en"; })();
+document.documentElement.lang = LANG === "en" ? "en" : "ko";
+const L = (ko, en) => (LANG === "en" ? en : ko);
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const S = (ko, en) => LANG === "en" ? esc(en) : ko.map((x) => `<span>${Array.isArray(x) ? x.map((y) => `<span class="nw" style="display:inline">${esc(y)}</span>`).join(" ") : esc(x)}</span>`).join("");
+const api = async (u, body) => { const r = await fetch(u, body === undefined ? undefined : { method: "POST", headers: { "Content-Type": "application/json" }, body: body === null ? "" : JSON.stringify(body) }); const j = await r.json().catch(() => ({})); if (!r.ok && j.error) { if (j.update_required) upCheck(); throw new Error((LANG === "en" && j.error_en) || j.error); } return j; };
+const store = { get: (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) {} } };
+const VID = /\.(mp4|mov|m4v|mxf|mts|m2ts|avi|mkv|webm)$/i, AUD = /\.(wav|mp3|m4a|aac|flac|aif|aiff)$/i;
+const PHO = /\.(jpe?g|png|heic|heif|tiff?|webp|bmp|arw|cr2|cr3|nef|raf|dng|orf|rw2|pef|srw)$/i, RAWP = /\.(arw|cr2|cr3|nef|raf|dng|orf|rw2|pef|srw)$/i;
+const nm = (f) => f._n || f.name;                                  // 폴더로 넣은 파일은 "폴더_파일" 이름으로 올린다 (같은 이름끼리 덮어쓰지 않게)
+const isVid = (f) => VID.test(f.name) || (f.type || "").startsWith("video/");
+const isAud = (f) => AUD.test(f.name) || (f.type || "").startsWith("audio/");
+const isPho = (f) => !isVid(f) && (PHO.test(f.name) || (f.type || "").startsWith("image/"));
+const gb = (n) => n > 1e9 ? (n / 1e9).toFixed(1) + "GB" : Math.max(1, Math.round(n / 1e6)) + "MB";
+let files = [], cur = store.get("easy.video") || "", jobId = "", busy = false, timer = 0;
+const PHONE = /\.ts\.net$/.test(location.hostname);       // 폰(Tailscale)으로 연 화면: 편집은 내 컴퓨터가 하고 폰은 올리고 보고 받는다
+
+// ----- 글 -----
+// ---------- 재생 버튼 줄 (영상 위에는 아무것도 겹치지 않는다. 브라우저 기본 컨트롤은 전체 화면에서만 쓴다) ----------
+function ccControls(v, bar, scrub) {
+  const I = { play: '<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>', pause: '<svg viewBox="0 0 24 24"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>',
+    vol: '<svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16 8.5a4.5 4.5 0 0 1 0 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
+    mute: '<svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 9.5l5 5m0-5l-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
+    full: '<svg viewBox="0 0 24 24"><path d="M5 9V5h4M15 5h4v4M19 15v4h-4M9 19H5v-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>' };
+  const mk = (cls, label) => { const b = document.createElement("button"); b.type = "button"; b.className = "pb-btn " + cls; b.setAttribute("aria-label", label); b.title = label; return b; };
+  const T = (ko, en) => (typeof L === "function" ? L(ko, en) : ko);
+  const fmt = (s) => { s = Math.max(0, s || 0); return Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0"); };
+  const play = mk("pb-play", T("재생·멈춤", "Play or pause")), mute = mk("pb-mute", T("소리 켜기·끄기", "Sound on or off")), full = mk("pb-full", T("전체 화면", "Full screen"));
+  const vol = document.createElement("input"); vol.type = "range"; vol.min = 0; vol.max = 1; vol.step = 0.05; vol.className = "pb-vol"; vol.setAttribute("aria-label", T("음량", "Volume"));
+  const time = document.createElement("span"); time.className = "pb-time";
+  const gap = document.createElement("span"); gap.className = "pb-gap";
+  let seek = null;
+  if (scrub) { seek = document.createElement("input"); seek.type = "range"; seek.min = 0; seek.max = 1000; seek.value = 0; seek.className = "pb-seek"; seek.setAttribute("aria-label", T("재생 위치", "Position")); }
+  bar.textContent = ""; bar.append(play, time); bar.append(seek || gap); bar.append(mute, vol, full); full.innerHTML = I.full;
+  const draw = () => {
+    play.innerHTML = v.paused ? I.play : I.pause; mute.innerHTML = v.muted || v.volume === 0 ? I.mute : I.vol;
+    vol.value = v.muted ? 0 : v.volume; time.textContent = fmt(v.currentTime) + " / " + fmt(v.duration);
+    if (seek && !seek.matches(":active") && v.duration) seek.value = Math.round(v.currentTime / v.duration * 1000);
+  };
+  const toggle = () => { v.paused ? v.play().catch(() => {}) : v.pause(); };
+  play.onclick = toggle; mute.onclick = () => { v.muted = !v.muted; if (!v.muted && v.volume === 0) v.volume = 0.6; };
+  vol.oninput = () => { v.volume = +vol.value; v.muted = +vol.value === 0; };
+  if (seek) seek.oninput = () => { if (v.duration) v.currentTime = seek.value / 1000 * v.duration; };
+  v.addEventListener("click", (e) => { if (!v.controls) { e.preventDefault(); toggle(); } });
+  const isFull = () => (document.fullscreenElement || document.webkitFullscreenElement) === v;
+  full.onclick = () => {
+    if (v.requestFullscreen) { v.controls = true; v.requestFullscreen().catch(() => { v.controls = false; }); }
+    else if (v.webkitEnterFullscreen) v.webkitEnterFullscreen();          // 아이폰: 기본 플레이어로 전체 화면
+  };
+  for (const ev of ["fullscreenchange", "webkitfullscreenchange"]) document.addEventListener(ev, () => { v.controls = isFull(); });
+  for (const ev of ["play", "pause", "timeupdate", "volumechange", "loadedmetadata", "durationchange", "emptied"]) v.addEventListener(ev, draw);
+  draw();
+}
+ccControls($("vid"), $("pbar"), true);
+$("proLink").textContent = L("전문가 모드 →", "Pro mode →");
+document.querySelectorAll(".proB").forEach((e) => { e.textContent = L("전문가 모드로 열기", "Open in Pro mode"); });
+document.querySelectorAll(".proS").forEach((e) => { e.textContent = L("컷, 색, 자막을 하나씩 직접 고칩니다", "Adjust cuts, color and captions one by one"); });
+const KINDS = [
+  { id: "event", ko: "행사·스케치", en: "Event", hint: "행사 스케치 하이라이트. 현장 분위기와 주요 순간이 잘 보이게.", ex: L("예: 12월 송년회, 밝고 경쾌하게", "e.g. year-end party, bright and upbeat") },
+  { id: "wedding", ko: "웨딩", en: "Wedding", hint: "웨딩 하이라이트. 예식 흐름 순서대로, 감정이 드러나는 순간 중심으로.", ex: L("예: 본식 하이라이트, 잔잔하고 따뜻하게", "e.g. ceremony highlight, calm and warm") },
+  { id: "shorts", ko: "쇼츠·릴스", en: "Shorts / Reels", hint: "세로 쇼츠·릴스. 첫 1~2초에 눈길을 잡고, 60초 안에서 짧고 빠르게.", ex: L("예: 카페 소개 릴스 20초, 빠르고 경쾌하게", "e.g. 20-second cafe reel, quick and upbeat") },
+  { id: "talk", ko: "인터뷰·토크", en: "Interview", hint: "말이 중심인 영상. 말의 흐름이 끊기지 않게 하고 군더더기만 정리.", ex: L("예: 대표 인터뷰, 핵심만 2분으로", "e.g. founder interview, the key points in 2 minutes") },
+  { id: "vlog", ko: "여행·일상", en: "Travel / vlog", hint: "여행·일상 브이로그. 시간 흐름대로 가볍게.", ex: L("예: 제주 2박 3일, 가볍고 편안하게", "e.g. three days in Jeju, light and easy") },
+  { id: "promo", ko: "제품·홍보", en: "Product / promo", hint: "제품·브랜드 홍보 영상. 제품과 브랜드가 잘 보이는 컷 중심으로.", ex: L("예: 신제품 소개 30초, 세련되게", "e.g. 30-second product intro, sleek") },
+  { id: "stage", ko: "공연", en: "Performance", hint: "공연 하이라이트. 무대와 음악의 흐름을 살려서.", ex: L("예: 밴드 공연 하이라이트 1분", "e.g. one-minute band highlight") },
+  { id: "etc", ko: "기타", en: "Other", hint: "", ex: L("어떤 영상인지 한 줄로 적어 주십시오", "Say what kind of video this is") }];
+let kind = "";
+$("kindLab").textContent = L("어떤 종류입니까", "What kind of video is it?");
+$("briefLab").innerHTML = esc(L("어떤 영상입니까", "What is it about?")) + `<small>${esc(L("적으면 더 잘 만듭니다", "it turns out better if you say"))}</small>`;
+function renderKinds() { $("kinds").innerHTML = KINDS.map((k) => `<button type="button" data-k="${k.id}" class="${k.id === kind ? "on" : ""}">${esc(LANG === "en" ? k.en : k.ko)}</button>`).join(""); const k = KINDS.find((x) => x.id === kind); $("brief").placeholder = k ? k.ex : L("예: 12월 송년회, 밝고 경쾌하게", "e.g. year-end party, bright and upbeat"); }
+$("kinds").onclick = (e) => { const b = e.target.closest("button[data-k]"); if (b && !busy) { kind = b.dataset.k; renderKinds(); renderFiles(); } };
+$("brief").oninput = () => renderFiles();
+$("needH").textContent = L("먼저 AI를 연결해 주십시오", "Connect your AI first");
+$("needP").innerHTML = S([["CutCake는 내가 쓰는 AI가", "영상을 편집합니다."], ["Claude, ChatGPT, Gemini 가운데", "하나를 연결하면 됩니다."]], "CutCake edits with the AI you already use. Connect Claude, ChatGPT or Gemini.");
+$("needGo").textContent = L("AI 연결하러 가기", "Connect an AI");
+$("newH").textContent = PHONE ? L("폰에서 고르면 됩니다", "Just pick from your phone") : L("영상만 넣으면 됩니다", "Just add your footage");
+$("newP").innerHTML = PHONE
+  ? S([["영상을 고르고 만들기를 누르면", "내 컴퓨터의 AI 편집자가 만듭니다."], ["다 되면 여기서 보고", "폰에 저장할 수 있습니다."]], "Pick your clips and press Make. The AI editor on your computer does the work. When it is done, watch it here and save it to your phone.")
+  : S([["촬영한 영상을 넣고 만들기를 누르면", "AI 편집자가 한 편으로 만듭니다."], "보통 10~30분 걸립니다."], "Add what you shot and press Make. Your AI editor turns it into one video, usually in 10–30 minutes.");
+$("dropB").textContent = PHONE ? L("영상 고르기", "Choose clips") : L("영상이나 폴더를 여기에 놓아 주십시오", "Drop your footage or a folder here");
+$("dropS").innerHTML = PHONE
+  ? S([["여러 개를 한 번에", "고를 수 있습니다."], ["사진을 같이", "넣어도 됩니다."]], "You can pick several at once. Photos are welcome too.")
+  : S(["눌러서 고를 수도 있습니다.", "사진(JPG · RAW)과 음악을 같이 넣어도 됩니다."], "Or click to choose. Photos (JPG, RAW) and music are welcome too.");
+if (PHONE) document.querySelector(".folder").hidden = true;
+$("pickDirBtn").textContent = L("폴더째 넣기", "Add a whole folder");
+$("make").textContent = L("만들기", "Make");
+$("cancel").textContent = L("그만두기", "Stop");
+$("retry").textContent = L("다시 시도", "Try again");
+$("fb").placeholder = L("고치고 싶은 점을 적어 주십시오. 예: 더 짧게, 음악을 잔잔하게, 자막을 넣어 주십시오", "Write what to change. For example: make it shorter, use calmer music, add captions");
+$("again").textContent = L("이대로 고쳐서 다시 만들기", "Make it again with these changes");
+document.querySelectorAll("a.guide").forEach((e) => { e.href = "https://cutcakeai.com/guide?lang=" + (LANG === "en" ? "en" : "ko") + (PHONE ? "#phone" : "#easy"); e.style.marginTop = "10px"; });
+document.querySelectorAll(".gdB").forEach((e) => e.textContent = L("자세한 사용 설명서", "Full guide"));
+document.querySelectorAll(".gdS").forEach((e) => e.textContent = L("화면 그림과 함께 웹에서 봅니다", "Opens on the web, with screenshots"));
+$("openDir").textContent = PHONE ? L("폰에 저장", "Save to phone") : L("저장된 폴더 열기", "Open the folder");
+$("newOne").textContent = L("새 영상 만들기", "Make a new video");
+
+function show(id) { for (const s of ["sNeed", "sNew", "sWork", "sDone"]) $(s).hidden = s !== id; }
+
+// ----- 새 영상 -----
+function renderFiles() {
+  const tag = (f) => isAud(f) ? L("음악", "music") + " · " : isPho(f) ? (RAWP.test(f.name) ? "RAW" : L("사진", "photo")) + " · " : "";
+  $("files").innerHTML = files.map((f, i) => `<li><span>${esc(nm(f))}</span><small>${tag(f)}${gb(f.size)}</small><button data-i="${i}" aria-label="${esc(L("빼기", "Remove"))}">×</button></li>`).join("");
+  const nV = files.filter(isVid).length, nP = files.filter(isPho).length, nA = files.filter(isAud).length;
+  const parts = [nV ? L(`영상 ${nV}개`, `${nV} video${nV > 1 ? "s" : ""}`) : "", nP ? L(`사진 ${nP}장`, `${nP} photo${nP > 1 ? "s" : ""}`) : "", nA ? L(`음악 ${nA}개`, `${nA} music`) : ""].filter(Boolean);
+  $("sum").textContent = files.length > 3 ? parts.join(" · ") + " · " + gb(files.reduce((a, f) => a + f.size, 0)) : "";
+  const hasV = nV > 0 || nP >= 3;                                  // 사진만으로도 만들 수 있다 (3장부터)
+  const need = !hasV ? L("영상이나 사진을 넣어 주십시오", "Add your footage or photos") : !kind ? L("종류를 골라 주십시오", "Choose the kind of video") : (kind === "etc" && !$("brief").value.trim()) ? L("어떤 영상인지 한 줄 적어 주십시오", "Tell us in one line what this video is") : "";
+  $("make").disabled = busy || !!need;
+  if (!busy) { $("newMsg").className = "msg"; $("newMsg").textContent = files.length || kind ? need : ""; }
+}
+function addFiles(list) {
+  for (const f of list) {
+    if (f.name.startsWith(".") || f._skip) continue;
+    if ((isVid(f) || isAud(f) || isPho(f)) && !files.some((x) => nm(x) === nm(f) && x.size === f.size)) files.push(f);
+  }
+  files.sort((a, b) => nm(a).localeCompare(nm(b), undefined, { numeric: true }));
+  renderFiles();
+}
+function named(f, rel) {                                              // 폴더 안 경로 → 올릴 이름 (맨 위 폴더 이름은 뺀다)
+  const p = String(rel || "").split("/").filter(Boolean);
+  try { if (p.slice(0, -1).some((d) => d === "_photos" || d.startsWith("."))) f._skip = true; } catch (e) {}   // CutCake 가 만들어 둔 사진·숨김 폴더는 다시 올리지 않는다
+  if (p.length > 2) { try { f._n = p.slice(1).join("_"); } catch (e) {} }
+  return f;
+}
+async function walk(entry, path, out) {                              // 끌어다 놓은 폴더를 끝까지 읽는다
+  if (entry.isFile) { const f = await new Promise((res, rej) => entry.file(res, rej)); out.push(named(f, path + "/" + f.name)); return; }
+  if (!entry.isDirectory) return;
+  const rd = entry.createReader();
+  for (;;) {
+    const batch = await new Promise((res, rej) => rd.readEntries(res, rej));
+    if (!batch.length) break;
+    for (const e of batch) await walk(e, path + "/" + entry.name, out);
+  }
+}
+async function dropped(dt) {
+  const items = [...(dt.items || [])].map((it) => it.webkitGetAsEntry && it.webkitGetAsEntry()).filter(Boolean);
+  if (!items.some((e) => e.isDirectory)) return addFiles(dt.files);
+  const out = [];
+  for (const e of items) { try { await walk(e, "", out); } catch (err) {} }
+  addFiles(out);
+}
+$("files").onclick = (e) => { const b = e.target.closest("button[data-i]"); if (b && !busy) { files.splice(+b.dataset.i, 1); renderFiles(); } };
+$("pick").onchange = (e) => { addFiles(e.target.files); e.target.value = ""; };
+$("pickDirBtn").onclick = () => { if (!busy) $("pickDir").click(); };
+$("pickDir").onchange = (e) => { addFiles([...e.target.files].map((f) => named(f, f.webkitRelativePath || f.name))); e.target.value = ""; };
+const drop = $("drop");
+["dragenter", "dragover"].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.add("over"); }));
+["dragleave", "drop"].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.remove("over"); }));
+drop.addEventListener("drop", (e) => { if (!busy) dropped(e.dataTransfer); });
+window.addEventListener("dragover", (e) => e.preventDefault()); window.addEventListener("drop", (e) => e.preventDefault());
+
+function briefText() {
+  const k = KINDS.find((x) => x.id === kind), t = $("brief").value.trim();
+  return [k && k.id !== "etc" ? `[${k.ko}] ${k.hint}` : "", t].filter(Boolean).join(" ");
+}
+function aspectOf(file) {
+  return new Promise((res) => {
+    const v = document.createElement("video"), u = URL.createObjectURL(file), end = (a) => { URL.revokeObjectURL(u); res(a); };
+    const t = setTimeout(() => end("h"), 4000);
+    v.preload = "metadata"; v.muted = true;
+    v.onloadedmetadata = () => { clearTimeout(t); end(v.videoHeight > v.videoWidth * 1.1 ? "v" : "h"); };
+    v.onerror = () => { clearTimeout(t); end("h"); };
+    v.src = u;
+  });
+}
+// ---------- 이어 올리기 (큰 파일은 8MB 조각으로. 끊겨도 받은 데까지는 남고, 다시 하면 그 자리부터 이어 올린다) ----------
+const UP_CHUNK = 8 << 20, UP_CHUNK_FROM = 24 << 20;
+function upPost(url, blob, onProg) {
+  return new Promise((res) => {
+    const x = new XMLHttpRequest();
+    x.open("POST", url);
+    x.upload.onprogress = (e) => onProg && onProg(e.loaded);
+    x.onload = () => { let j = {}; try { j = JSON.parse(x.responseText); } catch (e) {} res({ status: x.status, j }); };
+    x.onerror = () => res({ status: 0, j: {} }); x.ontimeout = x.onerror;
+    x.send(blob);
+  });
+}
+async function upChunked(project, kind, file, name, onProg) {
+  const base = `project=${encodeURIComponent(project)}&kind=${kind}&name=${encodeURIComponent(name)}`;
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  let have = 0, fails = 0;
+  try {
+    const s = await (await fetch(`/api/upload/status?${base}&size=${file.size}`, { cache: "no-store" })).json();
+    if (s.done && s.saved) { onProg && onProg(file.size); return s; }
+    have = s.have || 0;
+  } catch (e) {}
+  while (true) {
+    const end = Math.min(file.size, have + UP_CHUNK), from = have;
+    const r = await upPost(`/api/upload?${base}&offset=${from}&total=${file.size}`, file.slice(from, end), (n) => onProg && onProg(from + n));
+    if (r.status === 200 && r.j.saved) { onProg && onProg(file.size); return r.j; }
+    if (r.status === 200 && r.j.have > from) { have = r.j.have; fails = 0; continue; }
+    if (r.j && r.j.disk) throw new Error(r.j.error);
+    if (r.status === 402 || r.status === 403 || r.status === 400) throw new Error((r.j && r.j.error) || L("올리지 못했습니다", "Upload failed"));
+    if (r.j && typeof r.j.have === "number") have = r.j.have;          // 어긋났으면 컴퓨터가 받은 자리에 맞춘다
+    if (++fails > 8) { const e = new Error(L("올리다 끊겼습니다", "Upload was interrupted")); e.net = true; throw e; }
+    await wait(Math.min(15000, 600 * 2 ** fails));
+  }
+}
+function upload(project, kind, file, onProg) {
+  if (file.size >= UP_CHUNK_FROM) return upChunked(project, kind, file, nm(file), onProg);
+  return new Promise((res, rej) => {
+    const x = new XMLHttpRequest();
+    x.open("POST", `/api/upload?project=${encodeURIComponent(project)}&kind=${kind}&name=${encodeURIComponent(nm(file))}`);
+    x.upload.onprogress = (e) => onProg(e.loaded);
+    x.onload = () => { let j = {}; try { j = JSON.parse(x.responseText); } catch (e) {} x.status === 200 && !j.error ? res(j) : rej(new Error(j.error || L("올리다 끊겼습니다", "Upload was interrupted"))); };
+    x.onerror = () => rej(new Error(L("올리다 끊겼습니다", "Upload was interrupted")));
+    x.send(file);
+  });
+}
+async function uploadRetry(project, kind, file, onProg) {
+  let err;
+  for (let n = 0; n < 3; n++) { try { return await upload(project, kind, file, onProg); } catch (e) { err = e; if (file.size >= UP_CHUNK_FROM && !e.net) break; await new Promise((r) => setTimeout(r, 1200)); } }
+  throw new Error(`${nm(file)}: ${err.message}`);
+}
+$("make").onclick = async () => {
+  if (busy) return;
+  busy = true; renderFiles(); $("newMsg").className = "msg";
+  const d = new Date(), p2 = (n) => String(n).padStart(2, "0");
+  let project = `${L("영상", "video")}_${p2(d.getMonth() + 1)}${p2(d.getDate())}_${p2(d.getHours())}${p2(d.getMinutes())}`;
+  try {
+    // 같은 1분 안에 두 번 만들면 이름이 겹친다. 간편 화면에서는 이름을 고칠 수 없으니, 이미 있는 이름이면 뒤에 번호를 붙인다.
+    try {
+      const vs = await api("/api/videos"), js = (await api("/api/jobs")).jobs || [];
+      const taken = (n) => vs.some((v) => v.name.startsWith(n + "_v")) || js.some((j) => String(j.target || j.video || "").startsWith(n + "_v"));
+      const base = project;
+      for (let n = 2; taken(project) && n < 50; n++) project = `${base}_${n}`;
+    } catch (e) {}
+    const vids = files.filter((f) => !isAud(f)), auds = files.filter((f) => !vids.includes(f));
+    const firstV = vids.find(isVid);
+    const aspect = kind === "shorts" ? "v" : firstV ? await aspectOf(firstV) : "h";
+    const total = files.reduce((a, f) => a + f.size, 0); let done = 0;
+    const music = [];
+    for (const f of files) {
+      const kind = vids.includes(f) ? "raw" : "bgm";
+      const r = await uploadRetry(project, kind, f, (n) => { $("newMsg").textContent = L(`올리는 중 ${Math.min(99, Math.round((done + n) / total * 100))}% · ` + (PHONE ? "화면을 켜 두십시오. 끊겨도 이어서 올립니다" : "이 창을 닫지 말아 주십시오"), `Uploading ${Math.min(99, Math.round((done + n) / total * 100))}% · ` + (PHONE ? "keep the screen on. It resumes if the connection drops" : "keep this window open")); });
+      done += f.size;
+      if (kind === "bgm" && r.saved) music.push(r.saved);
+    }
+    $("newMsg").textContent = L("편집을 맡기는 중입니다", "Handing it to your editor");
+    const r = await api("/api/create", { project, style: ({ shorts: "short", talk: "talk", promo: "brand", event: "event", wedding: "event", stage: "event", vlog: "event" })[kind] || "short", aspect, length: "", brief: briefText(), bgm_pick: !music.length, music, refs: [], color: "tone" });
+    cur = project + "_v1.mp4"; store.set("easy.video", cur); jobId = (r.job && r.job.id) || r.id || "";
+    files = []; $("brief").value = ""; kind = ""; busy = false; renderKinds(); renderFiles(); $("newMsg").textContent = "";
+    work();
+  } catch (e) {
+    busy = false; renderFiles(); $("newMsg").className = "msg bad"; $("newMsg").textContent = e.message || String(e);
+  }
+};
+
+// ----- 작업 중 -----
+const stageText = (x) => ({ read_fb: L("고칠 곳을 찾고 있습니다", "Finding what to change"), look_raw: L("영상을 살펴보고 컷을 고르고 있습니다", "Watching the footage and picking shots"),
+  plan: L("컷 구성을 정했습니다", "The cut plan is ready"), cut: x.n ? L(`영상을 만들고 있습니다 · ${x.i || 0}/${x.n}`, `Rendering · ${x.i || 0}/${x.n}`) : L("영상을 만들고 있습니다", "Rendering"),
+  encode: L("컷을 잇고 음악을 넣고 있습니다", "Joining the cuts and adding music"), look: L("색을 입히고 있습니다", "Applying the look"), done: L("마무리하고 있습니다", "Finishing up") })[x.c] || L("작업하고 있습니다", "Working");
+const mine = (j) => j.video === cur || j.target === cur || (j.id && j.id === jobId);
+function work() { show("sWork"); $("retry").hidden = true; $("cancel").hidden = false; $("spin").hidden = false; $("bar").hidden = true; $("stage").textContent = L("시작하고 있습니다", "Starting"); $("workSub").innerHTML = S(["보통 10~30분 걸립니다.", ["이 창을 닫아도", "작업은 계속됩니다."]], "Usually 10–30 minutes. You can close this window; the work keeps going."); clearInterval(timer); timer = setInterval(poll, 2500); poll(); }
+async function poll() {
+  let d; try { d = await api("/api/jobs"); } catch (e) { return; }
+  const j = (d.jobs || []).find(mine);
+  if (!j) { clearInterval(timer); return cur ? done() : fresh(); }
+  jobId = j.id || jobId;
+  if (j.state === "done") { clearInterval(timer); if (j.new && j.new.length) { cur = j.new.slice().sort().pop(); store.set("easy.video", cur); } return done(true); }
+  if (j.state === "failed") {
+    clearInterval(timer); $("spin").hidden = true; $("bar").hidden = true; $("cancel").hidden = true; $("retry").hidden = false;
+    $("stage").textContent = L("만들지 못했습니다", "It could not be made"); $("workSub").textContent = j.error || ""; return;
+  }
+  const t = (j.trail || []).slice(-1)[0];
+  if (j.state === "queued") {
+    $("stage").textContent = j.error ? L("잠시 멈췄습니다", "Paused for a moment") : L("차례를 기다리고 있습니다", "Waiting in line");
+    $("workSub").textContent = j.error || ""; $("bar").hidden = true; return;
+  }
+  $("stage").textContent = t ? stageText(t) : L("영상을 살펴보고 있습니다", "Looking at the footage");
+  const m = Math.floor((j.elapsed || 0) / 60), s = (j.elapsed || 0) % 60;
+  $("workSub").innerHTML = S([L(`${m}분 ${s}초째`, ""), ["이 창을 닫아도", "작업은 계속됩니다."]], `${m}m ${s}s so far. You can close this window; the work keeps going.`);
+  if (j.pg) {            // 단계 · 퍼센트 · 남은 시간 (서버 progress.py)
+    const p = j.pg, nm = { look: L("영상을 살펴보고 있습니다", "Looking at the footage"), read: L("피드백을 읽고 있습니다", "Reading your notes"), color: L("색을 맞추고 있습니다", "Matching the color"),
+      plan: L("컷과 음악을 정하고 있습니다", "Planning the cuts and music"), render: L("영상을 만들고 있습니다", "Rendering the video"), check: L("결과를 확인하고 있습니다", "Checking the result") }[p.stage];
+    if (nm) $("stage").textContent = nm;
+    const eta = p.late ? L("예상보다 오래 걸리고 있습니다.", "Taking longer than expected.") : !p.eta ? "" : p.eta[1] <= 1 ? L("1분 안에 끝납니다.", "Under a minute left.")
+      : p.eta[0] === p.eta[1] ? L(`약 ${p.eta[1]}분 남았습니다.`, `About ${p.eta[1]} min left.`) : L(`약 ${p.eta[0]}~${p.eta[1]}분 남았습니다.`, `About ${p.eta[0]}–${p.eta[1]} min left.`);
+    $("workSub").innerHTML = S([L(`${p.idx}/${p.of} 단계 · ${p.pct}%`, ""), eta, ["이 창을 닫아도", "작업은 계속됩니다."]].filter(Boolean), `Step ${p.idx} of ${p.of} · ${p.pct}%. ${eta} You can close this window; the work keeps going.`);
+    $("bar").hidden = false; $("bar").firstElementChild.style.width = Math.max(2, p.pct) + "%";
+  } else if (t && t.c === "cut" && t.n) { $("bar").hidden = false; $("bar").firstElementChild.style.width = Math.round((t.i || 0) / t.n * 100) + "%"; } else $("bar").hidden = true;
+}
+$("cancel").onclick = async () => { if (!jobId) return; try { await api("/api/apply/cancel?id=" + encodeURIComponent(jobId), null); } catch (e) {} clearInterval(timer); cur && (await exists(cur)) ? done() : (store.set("easy.video", null), cur = "", fresh()); };
+$("retry").onclick = async () => { try { await api("/api/apply/resume?id=" + encodeURIComponent(jobId), null); work(); } catch (e) { $("workSub").textContent = e.message; } };
+
+// ----- 완성 -----
+async function exists(name) { try { return (await api("/api/videos")).some((v) => v.name === name); } catch (e) { return false; } }
+async function done(isNew) {
+  if (!(await exists(cur))) { store.set("easy.video", null); cur = ""; return fresh(); }
+  show("sDone");
+  try { localStorage.setItem("review.video", cur); } catch (e) {}   // 전문가 모드로 넘어가면 방금 본 영상이 먼저 열린다
+  const v = $("vid"), src = "/video/" + encodeURIComponent(cur) + "?t=" + Date.now();
+  if (!v.dataset.name || v.dataset.name !== cur || isNew) { v.src = src; v.dataset.name = cur; }
+  $("vname").textContent = cur; $("fb").value = ""; $("again").disabled = true; $("doneMsg").textContent = ""; $("doneMsg").className = "msg";
+}
+$("fb").oninput = () => { $("again").disabled = busy || !$("fb").value.trim(); };
+$("again").onclick = async () => {
+  const text = $("fb").value.trim(); if (!text || busy) return;
+  busy = true; $("again").disabled = true;
+  try {
+    const q = "?video=" + encodeURIComponent(cur);
+    await api("/api/feedback" + q, { action: "add", scope: "all", time: 0, timecode: L("전체", "All"), category: "전체", catAuto: "전체", catSource: "auto", text });
+    const r = await api("/api/apply" + q, null);
+    jobId = r.id || ""; busy = false; work();
+  } catch (e) { busy = false; $("again").disabled = false; $("doneMsg").className = "msg bad"; $("doneMsg").textContent = e.message || String(e); }
+};
+$("openDir").onclick = () => {
+  if (!PHONE) return api("/api/open_folder", { kind: "out" }).catch(() => {});
+  phoneSave(cur, (t) => { $("doneMsg").className = "msg"; $("doneMsg").innerHTML = t.split("|").map((x) => `<span style="white-space:nowrap">${esc(x)}</span>`).join(" "); });
+};
+// ---------- 폰에 저장 ----------
+// 홈 화면에 추가한 CutCake(주소창 없는 앱 화면)에서 그냥 내려받으면 화면이 영상으로 바뀌고 돌아올 길이 없다.
+// 그래서 ① 공유 창으로 넘겨 사진 앱에 바로 저장하게 하고(작은 파일), ② 안 되면 따로 뜨는 창에서 열어 ‘완료’로 돌아오게 한다.
+const PSAVE = { size: {}, name: "", file: null, max: 400 * 1048576 };
+const psaveUrl = (name, dl) => "/video/" + encodeURIComponent(name) + (dl ? "?dl=1" : "");
+const psaveApp = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+async function psavePrep(name) {                 // 버튼을 누르기 전에 크기를 알아 둔다 (누른 뒤에는 기다릴 수 없다)
+  if (!name || PSAVE.size[name] != null) return;
+  PSAVE.size[name] = 0;
+  try { const r = await fetch(psaveUrl(name, 1), { headers: { Range: "bytes=0-0" } }); const m = /\/(\d+)\s*$/.exec(r.headers.get("Content-Range") || ""); PSAVE.size[name] = m ? +m[1] : 0; } catch (e) {}
+}
+if (PHONE) setInterval(() => { try { psavePrep(cur); } catch (e) {} }, 3000);
+async function phoneSave(name, say) {
+  const T = (ko, en) => say(LANG === "en" ? en : ko);
+  const plain = () => {                          // 공유 창을 쓸 수 없을 때
+    if (psaveApp()) { window.open(psaveUrl(name, 0), "_blank");
+      return T("새 창에서 영상이 열립니다.|공유 버튼 → 비디오 저장을 누르고,|왼쪽 위 완료를 누르면 돌아옵니다.", "The video opens in a new window. Tap Share → Save Video, then Done at the top left to come back."); }
+    const a = document.createElement("a"); a.href = psaveUrl(name, 1); a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    T("내려받기를 시작했습니다.|아이폰은 파일 앱의|다운로드 폴더에 저장됩니다.", "The download has started. On iPhone it is saved to Downloads in the Files app.");
+  };
+  const size = PSAVE.size[name] || 0;
+  if (!navigator.canShare || !size || size > PSAVE.max) return plain();
+  try {
+    if (PSAVE.name !== name || !PSAVE.file) {
+      T("저장할 영상을 준비하고 있습니다…", "Preparing the video…");
+      const blob = await (await fetch(psaveUrl(name, 1))).blob();
+      PSAVE.name = name; PSAVE.file = new File([blob], name, { type: "video/mp4" });
+    }
+    if (!navigator.canShare({ files: [PSAVE.file] })) throw new Error("share");
+    await navigator.share({ files: [PSAVE.file] });
+    T("공유 창에서 비디오 저장을 누르면|사진 앱에 저장됩니다.", "In the share sheet, tap Save Video to keep it in Photos.");
+  } catch (e) {
+    if (e && e.name === "AbortError") return T("저장을 취소했습니다.", "Save cancelled.");
+    if (e && e.name === "NotAllowedError" && PSAVE.file) return T("준비됐습니다.|저장을 한 번 더 눌러 주십시오.", "Ready. Tap Save once more.");
+    T("이 폰에서는 바로 저장할 수 없습니다.|저장을 한 번 더 누르면|다른 방법으로 엽니다.", "This phone cannot save directly. Tap Save again to open it another way.");
+    PSAVE.size[name] = 0; PSAVE.file = null;     // 다음에 누르면 plain() 으로 간다
+  }
+}
+
+$("newOne").onclick = () => { store.set("easy.video", null); cur = ""; jobId = ""; $("vid").pause(); fresh(); };
+
+// ----- 시작 -----
+function fresh() { show("sNew"); renderKinds(); renderFiles(); recent(); }
+// 최근 만든 영상: 폰으로 다시 들어와도 전에 만든 것을 바로 열 수 있게
+async function recent() {
+  let v = []; try { v = await api("/api/videos"); } catch (e) {}
+  const seen = new Set(), list = [];
+  for (const x of v) { const base = x.name.replace(/_v\d+\.[a-z0-9]+$/i, ""); if (seen.has(base) || x.name.startsWith("_CutCake_")) continue; seen.add(base); list.push(x); if (list.length >= 5) break; }
+  $("recent").hidden = !list.length; if (!list.length) return;
+  $("recentLab").textContent = L("최근 만든 영상", "Recent videos");
+  const when = (t) => { const d = new Date(t * 1000); return d.toLocaleDateString(L("ko-KR", "en-US"), { month: "short", day: "numeric" }); };
+  $("recentList").innerHTML = list.map((x) => `<li data-n="${esc(x.name)}"><span>${esc(x.name.replace(/\.[a-z0-9]+$/i, ""))}</span><small>${esc(when(x.mtime))}</small></li>`).join("");
+}
+$("recentList").onclick = (e) => { const li = e.target.closest("li[data-n]"); if (!li || busy) return; cur = li.dataset.n; store.set("easy.video", cur); jobId = ""; done(true); };
+$("needGo").onclick = () => { location.href = "/setup"; };
+// 꼭 필요한 업데이트: 새 작업을 시작하기 전에 올려야 하는 버전이면 맨 위에 알리고, 버튼 한 번으로 올린다
+const nw = (s) => s.split("|").map((x) => `<span>${x}</span>`).join(" ");
+// 설치 점검: 영상 도구·디스크 여유 같은 문제가 있으면 맨 위에 한 줄로 알린다
+async function dcCheck() {
+  let d; try { d = await api("/api/notices"); } catch (e) { return; }
+  const n = ((d && d.items) || []).find((x) => String(x.id || "").startsWith("doctor-"));
+  if (!n) { $("dcBar").hidden = true; return; }
+  const t = String((LANG === "en" && n.en) || n.ko || "");
+  $("dcText").innerHTML = LANG === "en" ? esc(t.replace(/[{}]/g, "")) : t.split(/(\{[^}]*\})/).filter(Boolean).map((x) => x[0] === "{" ? `<span>${esc(x.slice(1, -1))}</span>` : esc(x)).join("");
+  $("dcBar").hidden = false;
+}
+async function upCheck() {
+  let s; try { s = await api("/api/update"); } catch (e) { return; }
+  const r = s && s.required;
+  if (s && s.rolled_back) {                                  // 새 버전이 켜지지 않아 스스로 되돌린 경우
+    $("upText").innerHTML = L(nw(`새 버전 ${esc(s.rolled_back.to)}이|켜지지 않아|이전 버전으로|되돌렸습니다.|지금 그대로|쓰실 수 있습니다.`), `Version ${esc(s.rolled_back.to)} did not start, so CutCake went back to the previous version. You can keep working.`);
+    $("upGo").hidden = true; $("upBar").hidden = false; return;
+  }
+  $("upGo").hidden = false;
+  if (s && s.available && !(r && (r.locked || r.soon || r.grace))) {   // 꼭 필요하지는 않은 새 버전
+    $("upText").innerHTML = L(nw(`새 버전 ${esc(s.latest || "")}이|나왔습니다.`), `Version ${esc(s.latest || "")} is available.`);
+    $("upGo").textContent = L("업데이트", "Update"); $("upGo").disabled = false; $("upBar").hidden = false; return;
+  }
+  if (!r || !(r.locked || r.soon || r.grace) || !s.available) { $("upBar").hidden = true; return; }
+  $("upText").innerHTML = r.locked
+    ? L(nw("새 버전으로 올려야|영상을 새로 만들 수 있습니다.|만든 영상과 설정은|그대로 둡니다."), "Please update to keep making videos. Your videos and settings stay as they are.")
+    : L(nw((r.soon ? r.soon + "부터는|" : "곧|") + "업데이트해야|영상을 새로 만들 수 있습니다.|지금 올려 두십시오."), (r.soon ? "From " + r.soon : "Soon") + " you will need to update before making new videos. Please update now.");
+  $("upGo").textContent = L("업데이트", "Update"); $("upGo").disabled = false; $("upBar").hidden = false;
+}
+$("upGo").onclick = async () => {
+  const b = $("upGo"); b.disabled = true; b.textContent = L("받는 중입니다…", "Downloading…");
+  let r; try { r = await fetch("/api/update", { method: "POST", headers: { "Content-Type": "application/json" }, body: '{"action":"apply"}' }); } catch (e) { b.disabled = false; b.textContent = L("업데이트", "Update"); return; }
+  if (r.status === 409) { $("upText").textContent = L("만들고 있는 영상이 끝난 뒤에 눌러 주십시오.", "Please press this after the current video is finished."); b.disabled = false; b.textContent = L("업데이트", "Update"); return; }
+  if (r.status === 403) { $("upText").innerHTML = L(nw("폰에서는|이 컴퓨터 주인의|Tailscale 계정으로만|업데이트할 수 있습니다.|컴퓨터에서|눌러 주십시오."), "From a phone, only the Tailscale account that owns this computer can update. Please update on the computer."); b.disabled = false; b.textContent = L("업데이트", "Update"); return; }
+  const was = (await r.json().catch(() => ({}))).current || "";
+  for (let i = 0; i < 900; i++) {
+    await new Promise((res) => setTimeout(res, 1000));
+    let s; try { s = await (await fetch("/api/update", { cache: "no-store" })).json(); } catch (e) { b.textContent = L("다시 켜는 중입니다…", "Restarting…"); continue; }
+    if (s.state === "downloading") b.textContent = L(`받는 중입니다… ${s.progress || 0}%`, `Downloading… ${s.progress || 0}%`);
+    else if (s.state === "applying" || s.state === "restarting") b.textContent = L("바꾸는 중입니다…", "Installing…");
+    else if (s.state === "error") { $("upText").textContent = (s.message || L("업데이트하지 못했습니다.", "The update failed.")) + " " + L("지금은 그대로 쓰실 수 있습니다. 나중에 다시 눌러 주십시오.", "You can keep working for now. Please try again later."); b.disabled = false; b.textContent = L("다시 시도", "Try again"); return; }
+    if (s.rolled_back) { upCheck(); return; }
+    if (s.current && s.state === "idle" && !s.available) { location.reload(); return; }
+  }
+};
+upCheck(); dcCheck();
+
+// ---------- 폰 알림: 작업이 끝나면 폰에 알려 준다 (홈 화면에 추가한 CutCake 에서 켠다) ----------
+const pushSay = (ko, en, btn, on) => { $("pushText").innerHTML = L(nw(ko), en); $("pushGo").hidden = !btn; if (btn) { $("pushGo").textContent = btn; $("pushGo").onclick = on; $("pushGo").disabled = false; } $("pushBar").hidden = false; };
+const b64key = (k) => { const s = atob((k + "===".slice((k.length + 3) % 4)).replace(/-/g, "+").replace(/_/g, "/")); return Uint8Array.from(s, (c) => c.charCodeAt(0)); };
+async function pushInit() {
+  if (!PHONE) return;
+  const standalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
+  if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) {
+    if (ios && !standalone) return pushSay("작업이 끝나면|알림을 받으려면|아래 <b>공유</b> 버튼 →|<b>홈 화면에 추가</b>를 누르고,|홈 화면의 CutCake로|열어 주십시오.", "To get a notification when a job is done, press <b>Share</b> → <b>Add to Home Screen</b>, then open CutCake from your Home Screen.");
+    return;                                                    // 알림을 지원하지 않는 브라우저: 조용히 넘어간다
+  }
+  let reg; try { reg = await navigator.serviceWorker.register("/sw.js"); await navigator.serviceWorker.ready; } catch (e) { return; }
+  const turnOn = async () => {
+    $("pushGo").disabled = true;
+    try {
+      const perm = await Notification.requestPermission();
+      if (perm !== "granted") return pushInit();
+      const { key } = await api("/api/push/key");
+      const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64key(key) });
+      const r = await api("/api/push/subscribe", { subscription: sub.toJSON() });
+      if (!r.ok) throw new Error(r.error || "");
+    } catch (e) { return pushSay("알림을 켜지 못했습니다.|" + esc(String(e && e.message || "")).slice(0, 80), "Could not turn notifications on. " + esc(String(e && e.message || "")).slice(0, 80), L("다시 시도", "Try again"), turnOn); }
+    pushInit();
+  };
+  const test = async () => {
+    $("pushGo").disabled = true;
+    let r = {}; try { r = await api("/api/push/test", {}); } catch (e) {}
+    const codes = (r.results || []).map((x) => x.status + (x.msg ? " " + x.msg : "")).join(", ");
+    if (r.ok) pushSay("<b>시험 알림을 보냈습니다.</b>|몇 초 안에|폰에 뜹니다.", "<b>Test sent.</b> It appears on your phone in a few seconds.", L("한 번 더 보내기", "Send again"), test);
+    else pushSay("시험 알림을|보내지 못했습니다.|알림 서버 응답: " + esc(codes || "없음").slice(0, 160), "Could not send the test. Push server answered: " + esc(codes || "none").slice(0, 160), L("다시 시도", "Try again"), test);
+  };
+  if (Notification.permission === "denied") return pushSay("알림이 꺼져 있습니다.|폰 설정에서|CutCake 알림을|켜 주십시오.", "Notifications are off. Turn them on for CutCake in your phone settings.");
+  let sub = null; try { sub = await reg.pushManager.getSubscription(); } catch (e) {}
+  if (sub && Notification.permission === "granted") {
+    try { const h = await api("/api/push/has", { endpoint: sub.endpoint }); if (!h.has) await api("/api/push/subscribe", { subscription: sub.toJSON() }); } catch (e) {}
+    return pushSay("<b>알림 켜짐.</b>|작업이 끝나면|폰에 알려 드립니다.", "<b>Notifications on.</b> You will be told when a job is done.", L("시험 알림 보내기", "Send a test"), test);
+  }
+  pushSay("작업이 끝나면|폰에 알림을|보내 드립니다.", "Get a notification when a job is done.", L("알림 받기", "Turn on"), turnOn);
+}
+pushInit();
+
+(async () => {
+  try {
+    const st = await api("/api/setup/status");
+    const e = st.engines || {}, list = e.list || [], c = list.find((x) => x.id === e.current) || list[0];
+    const ok = c ? (c.installed && c.loggedIn) : !!(st.claude && st.claude.loggedIn);
+    if (!ok && !(list.some((x) => x.installed && x.loggedIn))) return show("sNeed");
+  } catch (e) {}
+  let d = {}; try { d = await api("/api/jobs"); } catch (e) {}
+  const j = (d.jobs || []).find((x) => (x.state === "running" || x.state === "queued") && (!cur || mine(x)));
+  if (j) { if (!cur) { cur = j.target || j.video; store.set("easy.video", cur); } jobId = j.id || ""; return work(); }
+  if (cur) return done();
+  fresh();
+})();
+</script>
+</body>
+</html>
