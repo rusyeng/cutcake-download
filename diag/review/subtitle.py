@@ -16,6 +16,7 @@ import json
 import math
 import os
 import sys
+import time
 import urllib.request
 from pathlib import Path
 
@@ -278,13 +279,26 @@ def font_path(key):
     base = os.environ.get("CUTCAKE_FONT_BASE")          # 시험용: 미리 받아 둔 폴더
     if base and (Path(base) / fname).exists():
         return Path(base) / fname
+    miss = FONT_DIR / (fname + ".miss")                  # 방금 받지 못한 글꼴은 15분 동안 다시 받지 않는다 (자막마다 기다리지 않게)
+    try:
+        if miss.exists() and time.time() - miss.stat().st_mtime < 900:
+            _font_note.append(f"{fname}: 조금 전에 받지 못함")
+            return None
+    except Exception:
+        pass
     try:                                                 # 끊기면 다시 해 보고, 받던 곳부터 이어서 받는다
         import netget
-        netget.download(url, p, tries=3, timeout=40, size=size)
+        netget.download(url, p, tries=2, timeout=30, size=size)
+        try:
+            miss.unlink()
+        except Exception:
+            pass
         return p
     except Exception as e:
         _font_note.append(f"{fname}: {e}")
         try:
+            FONT_DIR.mkdir(parents=True, exist_ok=True)
+            miss.write_text("", "utf-8")
             netget.log("subtitle_install", "글꼴 받기 안 됨:", fname, repr(e)[:300])
         except Exception:
             pass

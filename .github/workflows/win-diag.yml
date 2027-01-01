@@ -43,6 +43,16 @@ jobs:
           Link 'https://www.youtube.com/watch?v=jNQXAC9IVRw' 'youtube'
           Link 'https://example.com/nothing-here' 'no video page'
           Link 'not a link' 'bad text'
+          Write-Output "=== first transcription on a clean computer (tool + model download + run) ==="
+          $say = Join-Path $env:RUNNER_TEMP 'talk.mp4'
+          & (Join-Path $rt 'ffmpeg\bin\ffmpeg.exe') -v error -y -f lavfi -i "testsrc2=s=640x360:d=6" -f lavfi -i "sine=f=300:d=6" -shortest -pix_fmt yuv420p $say
+          $sw = [Diagnostics.Stopwatch]::StartNew()
+          $out = & $py (Join-Path $inst 'Review\transcribe.py') $say 2>&1
+          Write-Output "RESULT transcribe: exit $LASTEXITCODE after $([math]::Round($sw.Elapsed.TotalSeconds))s"
+          $out | Select-Object -Last 6 | ForEach-Object { $t = "$_"; Write-Output ("RESULT   tr: " + $t.Substring(0, [Math]::Min(260, $t.Length))) }
+          Write-Output "=== subtitle image (fonts download) ==="
+          $o2 = & $py (Join-Path $inst 'Review\subtitle.py') render --design cinema --role title --text "서울, 3박 4일" --frame 1080x1920 --out (Join-Path $inst 'Exports\cap\t1.png') 2>&1 | Select-Object -Last 1
+          $t = "$o2"; Write-Output ("RESULT subtitle: " + $t.Substring(0, [Math]::Min(200, $t.Length)))
           Write-Output "=== easy mode first start, in a real browser ==="
           python -m pip install -q playwright 2>&1 | Select-Object -Last 1
           python -m playwright install chromium 2>&1 | Select-Object -Last 1
@@ -107,4 +117,11 @@ jobs:
             if [ "$V" = old ]; then /usr/bin/python3 -m venv "$ROOT/_build/reels_venv"; else "$NEWPY" -m venv "$ROOT/_build/reels_venv"; fi
             echo "=== Mac, $V python: $("$ROOT/_build/reels_venv/bin/python" -V 2>&1) ==="
             PYTHONUTF8=1 "$ROOT/_build/reels_venv/bin/python" diag/linktest.py "$ROOT" fresh 2>&1
+            echo "=== Mac, $V python: transcription tool ==="
+            (cd "$ROOT" && PYTHONUTF8=1 CUTCAKE_TR_REEXEC=1 "$ROOT/_build/reels_venv/bin/python" -c "import sys, time; sys.path.insert(0, 'Review'); t=time.time(); import transcribe; transcribe.need_engine(); import sherpa_onnx, numpy; print('RESULT transcription tool: OK sherpa-onnx', sherpa_onnx.__version__, 'numpy', numpy.__version__, '%.0fs' % (time.time()-t))" 2>&1 | tail -4)
+            echo "=== Mac, $V python: the same tool without pip (direct) ==="
+            "$ROOT/_build/reels_venv/bin/python" -m pip uninstall -y -q sherpa-onnx sherpa-onnx-core numpy >/dev/null 2>&1
+            (cd "$ROOT" && PYTHONUTF8=1 "$ROOT/_build/reels_venv/bin/python" Review/wheelget.py sherpa-onnx numpy pillow 2>&1 | tail -6 | sed 's/^/RESULT   direct: /'; "$ROOT/_build/reels_venv/bin/python" -c "import sherpa_onnx, numpy, PIL; print('RESULT direct install import: OK')" 2>&1 | tail -1)
+            echo "=== Mac, $V python: certificate bundle for Node ==="
+            (cd "$ROOT" && "$ROOT/_build/reels_venv/bin/python" -c "import sys; sys.path.insert(0, 'Review'); import netget; p=netget.system_ca_pem(); print('RESULT mac certificate bundle:', bool(p), open(p).read().count('BEGIN CERTIFICATE') if p else 0)" 2>&1 | tail -1)
           done

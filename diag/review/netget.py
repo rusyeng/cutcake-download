@@ -77,6 +77,15 @@ def explain(err, what_ko, what_en):
     return ("%s 받지 못했습니다. %s" % (what_ko, _WHY[k][0]), "Could not get %s. %s" % (what_en, _WHY[k][1]))
 
 
+def _final(ex):
+    """다시 해도 같은 결과인 오류인가 (보안 연결·디스크·권한, 그리고 서버가 거절한 요청 4xx). 그러면 기다리지 않고 바로 알린다."""
+    t = repr(ex).lower()
+    if classify(t) in ("ssl", "disk", "perm"):
+        return True
+    code = getattr(ex, "code", None)
+    return isinstance(code, int) and 400 <= code < 500 and code not in (408, 425, 429)
+
+
 def fix_env():
     try:
         import platform_util  # noqa: F401  (맥의 인증서 묶음, 윈도우의 PATH 를 바로잡는다)
@@ -98,7 +107,7 @@ def fetch(url, timeout=25, limit=80 << 20, tries=3, headers=None):
             return data
         except Exception as ex:
             last = ex
-            if classify(repr(ex)) in ("ssl", "disk", "perm") or "http error 404" in repr(ex).lower():
+            if _final(ex) or i + 1 >= max(1, tries):
                 break                                   # 다시 해도 같은 결과인 것은 바로 그만둔다
             time.sleep(1.5 * (i + 1))
     raise last
@@ -151,7 +160,7 @@ def download(url, dest, progress=None, tries=5, timeout=60, size=0, headers=None
         except Exception as ex:
             last = ex
             n += 1
-            if classify(repr(ex)) in ("ssl", "disk", "perm") or "http error 404" in repr(ex).lower():
+            if _final(ex) or n >= max(1, tries):
                 break
             time.sleep(min(20, 2 * n))
     raise last
