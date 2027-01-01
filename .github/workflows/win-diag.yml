@@ -1,0 +1,68 @@
+# 윈도우 새 설치에서 링크로 받기·간편 모드가 되는지 보는 진단용 (시험 브랜치에서만 돈다)
+name: Win diag
+on:
+  push:
+    branches: [win-diag]
+permissions:
+  contents: read
+jobs:
+  diag:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - name: Install and try the link tool
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $env:PSModulePath = [Environment]::GetEnvironmentVariable('PSModulePath', 'Machine')
+          gh release download v1.3.0 -p CutCake-Windows-Setup.exe -R $env:GITHUB_REPOSITORY -O setup.exe
+          $sw = [Diagnostics.Stopwatch]::StartNew()
+          $p = Start-Process (Join-Path $PWD 'setup.exe') -ArgumentList '/S' -PassThru
+          if (-not $p.WaitForExit(25 * 60 * 1000)) { Write-Output "RESULT install: STILL RUNNING"; Stop-Process -Id $p.Id -Force } else { Write-Output "RESULT install: exit $($p.ExitCode) after $([math]::Round($sw.Elapsed.TotalSeconds))s" }
+          $inst = Join-Path $env:USERPROFILE 'CutCake'; $rt = Join-Path $env:LOCALAPPDATA 'CutCake\runtime'; $py = Join-Path $rt 'python\python.exe'
+          Write-Output "RESULT os: $((Get-CimInstance Win32_OperatingSystem).Caption) user=$env:USERNAME"
+          & $py -c "import sys; print('RESULT python', sys.version.split()[0], sys.executable)"
+          $o = & $py -m pip --version 2>&1; Write-Output "RESULT pip: exit $LASTEXITCODE $($o | Select-Object -First 1)"
+          Write-Output "RESULT runtime pth: $((Get-ChildItem (Join-Path $rt 'python') -Filter '*._pth' | ForEach-Object Name) -join ',')"
+          for ($i = 0; $i -lt 40; $i++) { try { $r = Invoke-WebRequest 'http://127.0.0.1:8765/api/license' -UseBasicParsing -TimeoutSec 5; Write-Output "RESULT server: $($r.Content.Substring(0, [Math]::Min(90, $r.Content.Length)))"; break } catch { Start-Sleep 2 } }
+          Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*server.py*' } | ForEach-Object { Write-Output "RESULT server process: $($_.Name) | $($_.ExecutablePath) | $($_.CommandLine)" }
+          Write-Output "RESULT build dir: $((Get-ChildItem (Join-Path $inst '_build') -ErrorAction SilentlyContinue | ForEach-Object Name) -join ',')"
+
+          Write-Output "=== the same install command the program runs ==="
+          $new = Join-Path $inst '_build\linktools.diag'
+          $sw = [Diagnostics.Stopwatch]::StartNew()
+          $o = & $py -m pip install --disable-pip-version-check --no-warn-script-location --target $new yt-dlp certifi 2>&1
+          Write-Output "RESULT pip install: exit $LASTEXITCODE after $([math]::Round($sw.Elapsed.TotalSeconds))s"
+          $o | Select-Object -Last 6 | ForEach-Object { Write-Output "  pip: $_" }
+          $env:PYTHONPATH = $new
+          $sw = [Diagnostics.Stopwatch]::StartNew()
+          $o = & $py -c "import yt_dlp.YoutubeDL, yt_dlp.__main__, certifi, yt_dlp.version as v; print('ok', v.__version__)" 2>&1
+          Write-Output "RESULT tool import: exit $LASTEXITCODE after $([math]::Round($sw.Elapsed.TotalSeconds,1))s $($o | Select-Object -Last 1)"
+          $env:PYTHONPATH = $null
+
+          Write-Output "=== through the program (what the Get button does) ==="
+          $body = '{"url":"https://www.youtube.com/watch?v=jTSn2pwW4Hs","kind":"raw","project":"diag","mine":true}'
+          try {
+            $r = Invoke-RestMethod 'http://127.0.0.1:8765/api/link' -Method Post -ContentType 'application/json' -Body $body -TimeoutSec 30
+            Write-Output "RESULT link start: $($r | ConvertTo-Json -Compress)"
+            $id = $r.id; $last = ''
+            for ($i = 0; $i -lt 150 -and $id; $i++) {
+              Start-Sleep 3
+              $s = Invoke-RestMethod "http://127.0.0.1:8765/api/link?id=$id" -TimeoutSec 15
+              $now = "$($s.state)/$($s.step)/$($s.progress)"
+              if ($now -ne $last) { Write-Output "  link: $now $($s.error)"; $last = $now }
+              if ($s.state -ne 'running') { Write-Output "RESULT link end: $($s | ConvertTo-Json -Compress)"; break }
+            }
+          } catch { Write-Output "RESULT link call failed: $_" }
+          Write-Output "RESULT linktools dir: $((Get-ChildItem (Join-Path $inst '_build') -ErrorAction SilentlyContinue | ForEach-Object Name) -join ',')"
+          Write-Output "RESULT raw folder: $((Get-ChildItem (Join-Path $inst 'RAW Footage\diag') -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Name) $($_.Length)" }) -join ' | ')"
+
+          Write-Output "=== easy mode (first start) ==="
+          try { $r = Invoke-WebRequest 'http://127.0.0.1:8765/' -UseBasicParsing -MaximumRedirection 0 -TimeoutSec 10 -ErrorAction SilentlyContinue; Write-Output "RESULT / : HTTP $($r.StatusCode) location=$($r.Headers.Location)" } catch { Write-Output "RESULT / : $($_.Exception.Response.StatusCode.value__) $($_.Exception.Response.Headers.Location)" }
+          try { $r = Invoke-WebRequest 'http://127.0.0.1:8765/easy' -UseBasicParsing -TimeoutSec 10; Write-Output "RESULT /easy : HTTP $($r.StatusCode) $($r.Content.Length) bytes" } catch { Write-Output "RESULT /easy failed: $_" }
+          try { $r = Invoke-WebRequest 'http://127.0.0.1:8765/api/setup/status' -UseBasicParsing -TimeoutSec 60; Write-Output "RESULT setup status: $($r.Content.Substring(0, [Math]::Min(1500, $r.Content.Length)))" } catch { Write-Output "RESULT setup status failed: $_" }
+          try { $r = Invoke-WebRequest 'http://127.0.0.1:8765/api/jobs' -UseBasicParsing -TimeoutSec 20; Write-Output "RESULT jobs: $($r.Content.Substring(0, [Math]::Min(300, $r.Content.Length)))" } catch { Write-Output "RESULT jobs failed: $_" }
+          Write-Output "--- logs"; Get-ChildItem (Join-Path $inst 'Review\logs') -ErrorAction SilentlyContinue | ForEach-Object { Write-Output "  $($_.Name) $($_.Length)" }
+          Write-Output "--- server.log"; Get-Content (Join-Path $inst 'Review\logs\server.log') -Tail 40 -Encoding UTF8 -ErrorAction SilentlyContinue
