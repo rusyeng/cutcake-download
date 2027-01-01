@@ -59,6 +59,27 @@ jobs:
           Write-Output "RESULT linktools dir: $((Get-ChildItem (Join-Path $inst '_build') -ErrorAction SilentlyContinue | ForEach-Object Name) -join ',')"
           Write-Output "RESULT raw folder: $((Get-ChildItem (Join-Path $inst 'RAW Footage\diag') -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Name) $($_.Length)" }) -join ' | ')"
 
+          Write-Output "=== same thing when the folder and the temp path have Korean names (like a Korean Windows user name) ==="
+          $k = 'C:\사용자 김찬호'; New-Item -ItemType Directory -Force "$k\Temp" | Out-Null
+          Copy-Item $inst "$k\CutCake" -Recurse -Force
+          Remove-Item "$k\CutCake\_build\linktools*" -Recurse -Force -ErrorAction SilentlyContinue
+          $env:REVIEW_PORT = '8791'; $env:TEMP = "$k\Temp"; $env:TMP = "$k\Temp"
+          Start-Process (Join-Path $rt 'python\pythonw.exe') -ArgumentList "`"$k\CutCake\Review\server.py`"" -WorkingDirectory "$k\CutCake"
+          $env:REVIEW_PORT = $null
+          for ($i = 0; $i -lt 30; $i++) { try { $r = Invoke-WebRequest 'http://127.0.0.1:8791/api/license' -UseBasicParsing -TimeoutSec 5; Write-Output "RESULT korean-path server: up"; break } catch { Start-Sleep 2 } }
+          try {
+            $r = Invoke-RestMethod 'http://127.0.0.1:8791/api/link' -Method Post -ContentType 'application/json' -Body $body -TimeoutSec 30
+            $id = $r.id; $last = ''
+            for ($i = 0; $i -lt 150 -and $id; $i++) {
+              Start-Sleep 3
+              $s = Invoke-RestMethod "http://127.0.0.1:8791/api/link?id=$id" -TimeoutSec 15
+              $now = "$($s.state)/$($s.step)/$($s.progress)"
+              if ($now -ne $last) { Write-Output "  korean-path link: $now $($s.error)"; $last = $now }
+              if ($s.state -ne 'running') { Write-Output "RESULT korean-path link end: step=$($s.step) error=$($s.error)"; break }
+            }
+          } catch { Write-Output "RESULT korean-path link call failed: $_" }
+          Write-Output "RESULT korean-path build dir: $((Get-ChildItem "$k\CutCake\_build" -ErrorAction SilentlyContinue | ForEach-Object Name) -join ',')"
+
           Write-Output "=== easy mode (first start) ==="
           try { $r = Invoke-WebRequest 'http://127.0.0.1:8765/' -UseBasicParsing -MaximumRedirection 0 -TimeoutSec 10 -ErrorAction SilentlyContinue; Write-Output "RESULT / : HTTP $($r.StatusCode) location=$($r.Headers.Location)" } catch { Write-Output "RESULT / : $($_.Exception.Response.StatusCode.value__) $($_.Exception.Response.Headers.Location)" }
           try { $r = Invoke-WebRequest 'http://127.0.0.1:8765/easy' -UseBasicParsing -TimeoutSec 10; Write-Output "RESULT /easy : HTTP $($r.StatusCode) $($r.Content.Length) bytes" } catch { Write-Output "RESULT /easy failed: $_" }
