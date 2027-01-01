@@ -46,6 +46,16 @@ t = time.time()
 ok = linkdl._install()
 R("install: %s form=%s version=%s ejs=%s %.0fs" % (ok, "module" if linkdl._is_module() else "binary", linkdl._tool_version(), (linkdl.TOOLS / "yt_dlp_ejs").is_dir(), time.time() - t))
 go("direct mp4", MP4)
+# 묵은 도구: 옛 버전을 넣어 두면 받기 전에 스스로 올리는지
+if linkdl._is_module():
+    vp = linkdl.TOOLS / "yt_dlp" / "version.py"
+    keep = vp.read_text("utf-8")
+    import re as _re
+    vp.write_text(_re.sub(r"__version__\s*=\s*['\"][\d.]+['\"]", "__version__ = '2026.03.01'", keep), "utf-8")
+    linkdl._fresh["at"] = 0
+    R("stale tool: pretend version", linkdl._tool_version())
+    go("direct mp4 with a stale tool", MP4)
+    R("stale tool: version after", linkdl._tool_version())
 go("archive.org (real extractor, 1080 limit)", ARCHIVE)
 go("archive.org best", ARCHIVE, best=True)
 

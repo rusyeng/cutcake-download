@@ -533,7 +533,8 @@ def _run(job, url, dest: Path, best: bool, browser="", js=()):
     """yt-dlp 한 번 실행. (받은 파일 경로 | None, 오류 글)"""
     fmt = "bv*+ba/b" if best else "bv*[height<=1080]+ba/b[height<=1080]/b"
     sort = "res:2160,vcodec:h264,ext:mp4:m4a" if best else "res:1080,vcodec:h264,ext:mp4:m4a"
-    cmd = _tool_cmd() + ["--no-playlist", "--no-warnings", "--newline", "--progress", "--no-overwrites",
+    # --encoding utf-8: 실행 파일 꼴은 윈도우에서 글자를 컴퓨터 기본 방식으로 내보내 한글 폴더 이름이 깨진다 → 받은 파일을 못 찾던 문제
+    cmd = _tool_cmd() + ["--encoding", "utf-8", "--no-playlist", "--no-warnings", "--newline", "--progress", "--no-overwrites",
            "--windows-filenames", "--socket-timeout", "30", "--retries", "3", "--max-filesize", "4G",
            "-f", fmt, "-S", sort, "--merge-output-format", "mp4",
            "-o", str(dest / "%(title).70B [%(id)s].%(ext)s"),
@@ -613,6 +614,25 @@ def browsers():
     return out
 
 
+_fresh = {"at": 0.0}
+
+
+def _refresh_if_old():
+    """설치된 도구가 석 달 넘게 묵었으면 받기 전에 최신판으로 올린다 (하루에 한 번만 해 본다).
+    사이트가 바뀌면 옛 도구는 ‘로그인하라’ 같은 엉뚱한 이유로 실패해, 실패 뒤 올리기로는 잡히지 않는 경우가 있다."""
+    try:
+        v = _tool_version()
+        if len(v) < 3 or time.time() - _fresh["at"] < 86400:
+            return
+        age = (time.time() - time.mktime((v[0], v[1], v[2], 0, 0, 0, 0, 0, -1))) / 86400
+        if age > 90:
+            _fresh["at"] = time.time()
+            _log("도구가 %d일 묵어 최신판으로 올립니다 (%s)" % (age, ".".join(map(str, v))))
+            _install(upgrade=True)
+    except Exception as ex:
+        _log("  묵은 도구 확인 안 됨:", repr(ex)[:200])
+
+
 def _note_fail(stage, err):
     """받기가 안 됐을 때 yt-dlp 가 한 말을 기록에 남긴다 (사용자 화면에는 쉬운 글만 나간다)."""
     _log("받기 안 됨(%s) · yt-dlp %s · %s\n%s" % (stage, ".".join(map(str, _tool_version())) or "?", "실행 파일" if not _is_module() else "모듈",
@@ -635,6 +655,7 @@ def _work(job, url, dest: Path, best: bool, login=False):
             _log("받을 폴더를 만들지 못함:", dest, repr(ex)[:200])
             _fail(job, MSG_DEST)
             return
+        _refresh_if_old()
         js = _js_args(job, url)
         job["step"] = "download"
         path, err = _run(job, url, dest, best, js=js)
