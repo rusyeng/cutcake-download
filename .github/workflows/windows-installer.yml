@@ -49,7 +49,7 @@ jobs:
           guide = next((p for p in ("payload/kit/Review/win_first_run.png", "kit/Review/win_first_run.png", "win_first_run.png") if os.path.isfile(p)), None)
           with zipfile.ZipFile("CutCake-Windows-Setup.zip", "w", zipfile.ZIP_STORED) as z:
               if guide:   # 파란 창(Windows의 PC 보호) 안내 그림 — 설치 파일 옆에 보이게, 이름 순서로 먼저 오게
-                  z.write(guide, "먼저 보십시오 (Read me first).png")
+                  z.write(guide, "1 Read me first.png")
               z.write("CutCake-Windows-Setup.exe", "CutCake-Windows-Setup.exe")   # 설치 파일 이름은 바꾸지 않는다
           PYZIP
           gh release upload "$TAG" CutCake-Windows-Setup.zip --clobber

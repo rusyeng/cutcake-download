@@ -1,0 +1,130 @@
+# 처음 쓰는 사람의 길 전체: 새 컴퓨터에 설치 → 첫 화면 → '첫 영상 만들기' → 완성 영상. 마지막 줄이 RESULT SUMMARY: ALL OK 여야 한다.
+# 맥은 개발 도구(Xcode)·Homebrew 를 치운 상태에서 dmg 로, 윈도우는 새 설치와 이전 버전 업데이트로 본다. AI 만 가짜다.
+name: First video test
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "릴리스 태그 (예: v1.3.2)"
+        required: true
+      from_tag:
+        description: "업데이트 시험을 시작할 이전 버전"
+        default: "v1.3.1"
+permissions:
+  contents: read
+jobs:
+  mac:
+    name: mac ${{ matrix.os }} ${{ matrix.lang }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-15, lang: en }
+          - { os: macos-26, lang: ko }
+          - { os: macos-15-intel, lang: en }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with: { sparse-checkout: build/tests }
+      - name: Download, then make this Mac look like a new one
+        env: { GH_TOKEN: "${{ github.token }}", TAG: "${{ inputs.tag }}", LANG2: "${{ matrix.lang }}" }
+        run: |
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p CutCake.dmg -D dl
+          cat > ocr.swift <<'SW'
+          import Vision
+          import AppKit
+          guard let img = NSImage(contentsOfFile: CommandLine.arguments[1]), let cg = img.cgImage(forProposedRect: nil, context: nil, hints: nil) else { print("NO IMAGE"); exit(1) }
+          let req = VNRecognizeTextRequest(); req.recognitionLevel = .accurate; req.recognitionLanguages = ["ko-KR", "en-US"]
+          try VNImageRequestHandler(cgImage: cg, options: [:]).perform([req])
+          print((req.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: " | "))
+          SW
+          swiftc ocr.swift -o ocr
+          if [ "$LANG2" = ko ]; then defaults write -g AppleLanguages -array ko-KR en-US; defaults write -g AppleLocale ko_KR; fi
+          sudo mkdir -p /opt/off
+          for x in /Applications/Xcode*.app; do sudo mv "$x" /opt/off/; done
+          [ -d /Library/Developer/CommandLineTools ] && sudo mv /Library/Developer/CommandLineTools /opt/off/clt
+          sudo rm -f /var/db/xcode_select_link
+          [ -d /opt/homebrew ] && sudo mv /opt/homebrew /opt/off/homebrew
+          [ -d /usr/local/bin ] && sudo mv /usr/local/bin /opt/off/usrlocalbin && sudo mkdir /usr/local/bin
+          [ -d /Library/Frameworks/Python.framework ] && sudo mv /Library/Frameworks/Python.framework /opt/off/pyfw
+          echo "RESULT os: $(sw_vers -productVersion) $(uname -m) · developer tools: $(/usr/bin/xcode-select -p 2>&1 | head -1)"
+      - name: Install like a new user
+        run: |
+          set +e; export PATH=/usr/bin:/bin:/usr/sbin:/sbin; unset DEVELOPER_DIR
+          look() { screencapture -x "$1.png"; echo "RESULT screen ($1): $(./ocr "$1.png" | cut -c1-500)"; }
+          LOGF="$HOME/Library/Logs/CutCake-install.log"; B="$(date +%s)"
+          xattr -w com.apple.quarantine "0083;$(printf '%x' $B);Chrome;$(uuidgen)" dl/CutCake.dmg
+          hdiutil attach -nobrowse -readonly dl/CutCake.dmg | tail -1
+          CUTCAKE_AUTOMOVE=1 /Volumes/CutCake/CutCake.app/Contents/MacOS/CutCake >first.txt 2>&1 &
+          sleep 20; look installing
+          for i in $(seq 1 120); do grep -q "==== done" "$LOGF" 2>/dev/null && break; sleep 5; done
+          sleep 12; look after-install
+          echo "RESULT install: done=$(grep -c '==== done' "$LOGF") in $(( $(date +%s) - B ))s"
+          tail -30 "$LOGF"
+          echo "RESULT server: $(ps -axo command | grep '[R]eview/server.py' | head -1)"
+          echo "RESULT start page: $(curl -s -o /dev/null -w '%{http_code}' -m 5 http://127.0.0.1:8765/start)"
+          echo "RESULT claude: $(ls "$HOME/.local/bin/claude" 2>&1)"
+          echo "RESULT non-ASCII names: $(find "$HOME/CutCake" | LC_ALL=C grep -c '[^ -~]')"
+          [ "$(grep -c '==== done' "$LOGF")" = 1 ]
+      - name: Make the first video
+        run: |
+          export PATH=/usr/bin:/bin:/usr/sbin:/sbin; unset DEVELOPER_DIR
+          P="$HOME/CutCake/_build/tools/python/bin/python3"; [ -x "$P" ] || { echo "RESULT own python: FAIL"; exit 1; }
+          "$P" build/tests/first_video.py "$HOME/CutCake" "$P" 8791
+          screencapture -x end.png; T="$(./ocr end.png)"; echo "RESULT screen (end): ${T:0:400}"
+          case "$T" in *"developer tools"*|*"개발자 도구"*) echo "RESULT developer tools popup: FAIL"; exit 1;; *) echo "RESULT developer tools popup: OK none";; esac
+      - name: Put the tools back
+        if: always()
+        run: |
+          export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+          [ -d /opt/off/homebrew ] && sudo mv /opt/off/homebrew /opt/homebrew
+          [ -d /opt/off/usrlocalbin ] && sudo rm -rf /usr/local/bin && sudo mv /opt/off/usrlocalbin /usr/local/bin
+          [ -d /opt/off/clt ] && sudo mv /opt/off/clt /Library/Developer/CommandLineTools
+          tail -25 "$HOME/CutCake/Review/logs/server.log" 2>/dev/null || true
+  windows:
+    name: windows ${{ matrix.how }} ${{ matrix.lang }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { how: new, lang: ko }
+          - { how: new, lang: en }
+          - { how: update, lang: en }
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with: { sparse-checkout: build/tests }
+      - name: Install and make the first video
+        shell: pwsh
+        env: { GH_TOKEN: "${{ github.token }}", TAG: "${{ inputs.tag }}", FROM: "${{ inputs.from_tag }}", HOW: "${{ matrix.how }}", LANG2: "${{ matrix.lang }}" }
+        run: |
+          $ErrorActionPreference = 'Continue'
+          [Console]::OutputEncoding = [Text.Encoding]::UTF8
+          $env:PSModulePath = [Environment]::GetEnvironmentVariable('PSModulePath', 'Machine')
+          if ($env:LANG2 -eq 'ko') { Set-Culture ko-KR; Set-WinUserLanguageList -LanguageList ko-KR -Force }
+          $t = if ($env:HOW -eq 'update') { $env:FROM } else { $env:TAG }
+          gh release download $t -p CutCake-Windows-Setup.exe -R $env:GITHUB_REPOSITORY
+          $sw = [Diagnostics.Stopwatch]::StartNew()
+          $p = Start-Process .\CutCake-Windows-Setup.exe -ArgumentList '/S' -PassThru
+          if (-not $p.WaitForExit(20 * 60 * 1000)) { Write-Output "RESULT install: FAIL still running"; exit 1 }
+          Write-Output "RESULT install $t : exit $($p.ExitCode) in $([math]::Round($sw.Elapsed.TotalSeconds))s"
+          $inst = Join-Path $env:USERPROFILE 'CutCake'; $rt = Join-Path $env:LOCALAPPDATA 'CutCake\runtime'; $py = Join-Path $rt 'python\python.exe'
+          # 설치가 만들어 둔 사용자 경로 그대로 (러너에 깔린 파이썬·ffmpeg 가 먼저 잡히지 않게)
+          $env:Path = [Environment]::GetEnvironmentVariable('Path', 'User') + ';' + "$env:WINDIR\System32;$env:WINDIR;$env:WINDIR\System32\WindowsPowerShell\v1.0"
+          $env:CLAUDE_CODE_GIT_BASH_PATH = [Environment]::GetEnvironmentVariable('CLAUDE_CODE_GIT_BASH_PATH', 'User')
+          $env:PYTHONUTF8 = '1'
+          if ($env:HOW -eq 'update') {
+            & "$env:ProgramFiles\GitHub CLI\gh.exe" release download $env:TAG -p CutCake-Windows-Update.zip -R $env:GITHUB_REPOSITORY
+            $z = Join-Path $PWD 'CutCake-Windows-Update.zip'
+            & $py -c "import sys, pathlib; sys.path.insert(0, sys.argv[1]); import updater; updater.install_from_zip(pathlib.Path(sys.argv[2]), 'new'); print('RESULT update applied: OK')" (Join-Path $inst 'Review') $z
+          }
+          Write-Output ("RESULT version: " + (Select-String -Path (Join-Path $inst 'Review\license.py') -Pattern '^VERSION' | ForEach-Object Line))
+          Write-Output "RESULT claude installed: $(Test-Path (Join-Path $env:USERPROFILE '.local\bin\claude.exe'))"
+          if ($env:HOW -eq 'new') { try { $r = Invoke-WebRequest 'http://127.0.0.1:8765/start' -UseBasicParsing -TimeoutSec 10; Write-Output "RESULT start page: $($r.StatusCode)" } catch { Write-Output "RESULT start page: FAIL $_" } }
+          & $py build\tests\first_video.py $inst $py 8791
+          $code = $LASTEXITCODE
+          $odd = Get-ChildItem $inst -Recurse -Name | Where-Object { $_ -notlike '*_backup*' -and $_ -match '[^ -~]' }
+          Write-Output "RESULT non-ASCII names: $(@($odd).Count) $($odd | Select-Object -First 3)"
+          exit $code
