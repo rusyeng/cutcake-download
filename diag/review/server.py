@@ -2801,7 +2801,7 @@ def start_create(body):
 # ---------- 샘플 프로젝트 (처음 쓰는 사람이 1분 안에 피드백 → 반영을 해 보게) ----------
 SAMPLE_ZIP = "CutCake-Sample.zip"
 SAMPLE_TOPS = ("RAW Footage/", "BGM/", "Exports/", "Feedback/", "References/")
-_sample = {"state": "idle", "progress": 0, "error": "", "video": ""}
+_sample = {"state": "idle", "progress": 0, "error": "", "error_en": "", "video": ""}
 
 
 def _sample_url():
@@ -2809,23 +2809,18 @@ def _sample_url():
 
 
 def _sample_worker():
-    import tempfile
     import zipfile
+    import netget
+    zp = ROOT / "_build" / SAMPLE_ZIP                  # 끊겨도 다음에 이어 받게 작업 폴더에 받는다 (다 풀면 지운다)
     try:
-        with tempfile.TemporaryDirectory() as td:
-            zp = Path(td) / SAMPLE_ZIP
-            req = urllib.request.Request(_sample_url(), headers={"User-Agent": "CutCake"})
-            got = 0
-            with urllib.request.urlopen(req, timeout=60) as r, open(zp, "wb") as f:
-                total = int(r.headers.get("Content-Length") or 0)
-                while True:
-                    b = r.read(1 << 16)
-                    if not b:
-                        break
-                    f.write(b)
-                    got += len(b)
-                    if total:
-                        _sample["progress"] = min(95, int(got * 95 / total))
+        if True:
+            def prog(got, total):
+                if total:
+                    _sample["progress"] = min(95, int(got * 95 / total))
+            netget.download(_sample_url(), zp, progress=prog, tries=5, timeout=60)
+            if not zipfile.is_zipfile(zp):             # 안내 페이지 같은 엉뚱한 것을 받았다 → 지우고 알린다
+                zp.unlink()
+                raise IOError("urlopen error: not a zip")
             video = ""
             rd = raw_dir().name + "/"
             with zipfile.ZipFile(zp) as z:
@@ -2848,9 +2843,15 @@ def _sample_worker():
                 SAMPLE_MARK.write_text(json.dumps({"video": video, "at": time.strftime("%Y-%m-%dT%H:%M:%S%z")}, ensure_ascii=False), "utf-8")
             except Exception:
                 pass
+        try:
+            zp.unlink()
+        except Exception:
+            pass
         _sample.update(state="done", progress=100, video=video)
     except Exception as e:
-        _sample.update(state="failed", error=f"샘플을 받지 못했습니다 ({e}). 인터넷 연결을 확인하고 다시 눌러 주십시오")
+        ko, en = netget.explain(repr(e), "샘플을", "the sample")
+        netget.log("downloads", "샘플 받기 안 됨:", repr(e)[:400])
+        _sample.update(state="failed", error=ko, error_en=en)
 
 
 SAMPLE_MARK = REVIEW_DIR / "sample_installed.json"      # 샘플을 받아 둔 기록 — 있으면 다시 받지 않는다
@@ -2882,7 +2883,7 @@ def start_sample():
     if have:                               # 이미 폴더에 있으면 다시 받지 않고 그 영상을 연다
         _sample.update(state="done", progress=100, error="", video=have)
         return {**_sample, "have": True}
-    _sample.update(state="running", progress=0, error="", video="")
+    _sample.update(state="running", progress=0, error="", error_en="", video="")
     threading.Thread(target=_sample_worker, daemon=True).start()
     return dict(_sample)
 

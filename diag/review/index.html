@@ -3408,20 +3408,7 @@ async function startSample() {
       r = await api("/api/sample");
       if (r.state === "running") toast(L(`샘플을 받는 중입니다… ${r.progress}%`, `Downloading the sample… ${r.progress}%`));
     }
-    if (r.state !== "done" && r.need_login) {      // 로그인해야 보이는 영상 — 사용자가 누를 때만 브라우저 로그인을 쓴다
-      nvLinkNote(kind, " ", "err");
-      const n = $(kind === "ref" ? "nvRefNote" : "nvRawNote"); n.textContent = "";
-      const t = document.createElement("span"); t.className = "nw"; t.textContent = L("로그인해야 볼 수 있는 영상입니다.", "This video needs a sign-in.");
-      const b = document.createElement("button"); b.type = "button"; b.className = "nv-loginbtn";
-      b.textContent = (r.browsers || []).length ? L("내 브라우저 로그인으로 받기", "Download with my browser sign-in") : "";
-      b.onclick = () => nvLink(kind, true);
-      const h = document.createElement("span"); h.className = "nv-loginhint";
-      h.textContent = (r.browsers || []).length ? L("이 컴퓨터의 브라우저에 로그인된 상태를 읽어 한 번 받습니다. 비밀번호를 묻지 않고, 저장하거나 밖으로 보내지 않습니다.", "Reads the sign-in already in this computer's browser for this one download. No password is asked, and nothing is stored or sent anywhere.")
-        : L("직접 저장한 뒤 ‘파일 올리기’로 넣어 주십시오.", "Save it yourself and add it with ‘Upload file’.");
-      n.append(t, " "); if (b.textContent) n.append(b); n.append(document.createElement("br"), h);
-      return;
-    }
-    if (r.state !== "done") throw new Error(r.error || "실패");
+    if (r.state !== "done") throw new Error((LANG === "en" && r.error_en) || r.error || L("샘플을 받지 못했습니다. 다시 눌러 주십시오", "Could not get the sample. Try again"));
     if (r.video) store.set("review.video", r.video);
     store.set("review.coach", "1");
     location.reload();
@@ -3690,6 +3677,19 @@ async function nvLink(kind, login) {
       else if (r.state === "running") nvLinkNote(kind, r.step === "tool" ? L("받을 준비를 하는 중입니다… 처음에는 1분쯤 걸립니다", "Getting ready… the first time takes about a minute")
         : r.step === "runtime" ? L("유튜브 영상을 받는 데 필요한 도구를 준비하는 중입니다… 처음 한 번만 1~2분 걸립니다", "Setting up what YouTube downloads need… this takes 1–2 minutes, once")
         : L(`받는 중 ${r.progress || 0}%${r.title ? " · " + r.title : ""} — 창을 닫지 말아 주십시오`, `Downloading ${r.progress || 0}%${r.title ? " · " + r.title : ""} — keep this open`));
+    }
+    if (r.state !== "done" && r.need_login) {      // 로그인해야 보이는 영상 — 사용자가 누를 때만 브라우저 로그인을 쓴다
+      nvLinkNote(kind, " ", "err");
+      const n = $(kind === "ref" ? "nvRefNote" : "nvRawNote"); n.textContent = "";
+      const t = document.createElement("span"); t.className = "nw"; t.textContent = L("로그인해야 볼 수 있는 영상입니다.", "This video needs a sign-in.");
+      const b = document.createElement("button"); b.type = "button"; b.className = "nv-loginbtn";
+      b.textContent = (r.browsers || []).length ? L("내 브라우저 로그인으로 받기", "Download with my browser sign-in") : "";
+      b.onclick = () => nvLink(kind, true);
+      const h = document.createElement("span"); h.className = "nv-loginhint";
+      h.textContent = (r.browsers || []).length ? L("이 컴퓨터의 브라우저에 로그인된 상태를 읽어 한 번 받습니다. 비밀번호를 묻지 않고, 저장하거나 밖으로 보내지 않습니다.", "Reads the sign-in already in this computer's browser for this one download. No password is asked, and nothing is stored or sent anywhere.")
+        : L("직접 저장한 뒤 ‘파일 올리기’로 넣어 주십시오.", "Save it yourself and add it with ‘Upload file’.");
+      n.append(t, " "); if (b.textContent) n.append(b); n.append(document.createElement("br"), h);
+      return;
     }
     if (r.state !== "done") throw new Error((LANG === "en" && r.error_en) || r.error || L("받지 못했습니다. 다시 눌러 주십시오", "Download failed. Try again"));
     inp.value = "";
@@ -5235,7 +5235,7 @@ const TIPS = [
   ["#nvStyle [data-v]", "이 종류의 편집 규칙으로 만듭니다", "Edit with the rules for this kind of video"],
   ['#nvAsk [data-a="move"]', "이 파일을 레퍼런스로 옮기고 만듭니다", "Move this file to References, then make the video"],
   ['#nvAsk [data-a="ok"]', "이 파일을 원본으로 써서 만듭니다", "Use this file as footage"],
-  [".nv-loginbtn", "이 AI에 로그인합니다", "Sign in to this AI"],
+  [".nv-loginbtn", "이 컴퓨터 브라우저의 로그인으로 받습니다", "Download using this computer's browser sign-in"],
   ["#nvGo", "고른 내용으로 AI가 첫 편집을 만듭니다", "The AI makes a first edit from your choices"],
   // 내 스타일
   ['#styTabs [data-tab=""]', "모든 영상에 쓰는 공통 규칙을 봅니다", "Show the rules used for every video"],

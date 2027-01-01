@@ -1,0 +1,631 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CutCake 시작하기</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2064%2064%22%3E%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2214%22%20fill%3D%22%23141518%22/%3E%3Cg%20transform%3D%22translate%288.5%2014%29%20scale%282.1%29%22%3E%3Cpath%20d%3D%22M0%205%20L22%200%20V16%20H0%20Z%22%20fill%3D%22%23ff5c7a%22/%3E%3Cpath%20d%3D%22M0%205%20L22%200%20V4%20L0%209%20Z%22%20fill%3D%22%23ffe8cc%22/%3E%3Cpath%20d%3D%22M0%2011.5%20H22%22%20stroke%3D%22%23ffe8cc%22%20stroke-width%3D%222%22/%3E%3C/g%3E%3C/svg%3E">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" media="print" onload="this.media='all'"><!-- 글꼴은 늦게 와도 되는 것: 이 주소가 막힌 컴퓨터에서 화면이 안 뜨던 문제 때문에 화면을 막지 않게 불러온다 -->
+<style>
+  :root { --bg:#111113; --panel:#17171a; --panel2:#202024; --line:rgba(255,255,255,.08); --line2:rgba(255,255,255,.14);
+    --text:#f3f1ed; --muted:#97948e; --dim:#6c6a66; --accent:#ff5c7a; --accent-soft:rgba(255,92,122,.14); --green:#5fd6a4; --r:14px; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; background:var(--bg); color:var(--text);
+    font:15px/1.6 "Pretendard Variable", Pretendard, -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+    -webkit-font-smoothing:antialiased; word-break:keep-all; overflow-wrap:break-word; }
+  .wrap { max-width: 720px; margin: 0 auto; padding: 40px 20px 60px; }
+  h1 { font-size: 26px; letter-spacing:-.02em; margin: 0 0 6px; }
+  .sub { color: var(--muted); margin: 0 0 28px; }
+  .step { background: var(--panel); border:1px solid var(--line); border-radius: var(--r); padding: 20px 22px; margin-bottom: 14px; display:flex; gap:16px; }
+  .num { flex-shrink:0; width:32px; height:32px; border-radius:50%; background:var(--panel2); border:1px solid var(--line2);
+    display:grid; place-items:center; font-weight:800; color:var(--muted); }
+  .step.done .num { background: var(--green); border-color: var(--green); color:#0c1f17; }
+  .step.done .num::after { content:"✓"; }
+  .step.done .num span { display:none; }
+  .body { flex:1; min-width:0; }
+  .body h2 { margin: 3px 0 4px; font-size: 17px; }
+  .body p { margin: 0 0 12px; color: var(--muted); }
+  .state { font-size: 13px; color: var(--muted); margin-top: 10px; }
+  .state.ok { color: var(--green); }
+  .state.err { color: #ffb0b0; }
+  button { font: inherit; cursor:pointer; border-radius: 10px; padding: 10px 16px; border:1px solid var(--line2);
+    background: var(--panel2); color: var(--text); font-weight: 700; }
+  button.primary { background: var(--accent); border-color: var(--accent); color:#fff; }
+  button:disabled { opacity:.5; cursor:default; }
+  .row { display:flex; gap:8px; flex-wrap: wrap; align-items:center; }
+  .path { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 13px; background: var(--bg);
+    border:1px solid var(--line2); border-radius: 8px; padding: 8px 10px; flex:1; min-width: 200px; overflow-x:auto; white-space:nowrap; }
+  input { font: inherit; background: var(--bg); color: var(--text); border:1px solid var(--line2); border-radius: 8px; padding: 9px 11px; flex:1; min-width: 160px; }
+  ol.how { margin: 6px 0 12px; padding-left: 20px; color: var(--muted); }
+  ol.how b { color: var(--text); }
+  .msg { background: var(--accent-soft); border:1px solid rgba(255,92,122,.35); border-radius: 10px; padding: 10px 12px; margin-top: 12px; }
+  .foot { display:flex; justify-content: space-between; gap:10px; flex-wrap:wrap; margin-top: 24px; }
+  pre { background: var(--bg); border:1px solid var(--line); border-radius: 10px; padding: 12px; font-size: 12px; max-height: 320px; overflow:auto; white-space: pre-wrap; }
+  .hide { display:none !important; }
+  a { color: var(--accent); }
+  .logo-h { display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+  .logo-h svg { height: .82em; width: auto; display:block; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1 class="logo-h"><svg class="lockup" viewBox="0 0 690 93" role="img" aria-label="CutCake"><path d="M0.00 28.81 L126.77 0.00 V92.20 H0.00 Z" fill="#ff5c7a"/><path d="M0.00 28.81 L126.77 0.00 V23.05 L0.00 51.86 Z" fill="#ffe8cc"/><path d="M0.00 66.27 H126.77" stroke="#ffe8cc" stroke-width="11.52"/><path d="M226.93737600000003 92.38713600000003Q213.61737600000004 92.38713600000003 204.31737600000002 87.76713600000002Q195.01737600000004 83.14713600000003 190.21737600000006 73.66713600000003Q185.41737600000005 64.18713600000004 185.41737600000005 49.66713600000003Q185.41737600000005 28.30713600000003 196.15737600000006 17.68713600000003Q206.89737600000004 7.067136000000033 226.93737600000003 7.067136000000033Q238.09737600000005 7.067136000000033 246.73737600000004 10.847136000000035Q255.37737600000003 14.627136000000036 260.23737600000004 22.127136000000032Q265.09737600000005 29.62713600000003 265.09737600000005 40.78713600000003H244.09737600000005Q244.09737600000005 35.50713600000003 241.99737600000003 31.72713600000003Q239.89737600000004 27.94713600000003 236.11737600000004 25.90713600000003Q232.33737600000003 23.86713600000003 226.93737600000003 23.86713600000003Q220.21737600000003 23.86713600000003 215.89737600000004 26.627136000000032Q211.57737600000004 29.387136000000034 209.53737600000005 34.54713600000004Q207.49737600000003 39.707136000000034 207.49737600000003 47.02713600000003V52.42713600000003Q207.49737600000003 59.747136000000026 209.53737600000005 64.96713600000004Q211.57737600000004 70.18713600000004 215.83737600000006 72.88713600000003Q220.09737600000005 75.58713600000003 226.81737600000002 75.58713600000003Q232.57737600000004 75.58713600000003 236.59737600000005 73.66713600000003Q240.61737600000004 71.74713600000003 242.71737600000003 67.96713600000004Q244.81737600000002 64.18713600000004 244.81737600000002 58.90713600000003H265.09737600000005Q265.09737600000005 70.06713600000003 260.35737600000004 77.50713600000003Q255.61737600000004 84.94713600000003 247.03737600000005 88.66713600000003Q238.45737600000004 92.38713600000003 226.93737600000003 92.38713600000003ZM296.29737600000004 92.38713600000003Q286.09737600000005 92.38713600000003 280.517376 86.74713600000003Q274.93737600000003 81.10713600000003 274.93737600000003 69.46713600000002V27.707136000000034H294.61737600000004V66.70713600000003Q294.61737600000004 69.22713600000003 295.277376 71.14713600000003Q295.93737600000003 73.06713600000003 297.137376 74.38713600000003Q298.33737600000006 75.70713600000003 300.1973760000001 76.30713600000004Q302.05737600000003 76.90713600000004 304.21737600000006 76.90713600000004Q307.697376 76.90713600000004 310.33737600000006 75.28713600000003Q312.97737600000005 73.66713600000003 314.53737600000005 70.84713600000003Q316.09737600000005 68.02713600000003 316.09737600000005 64.66713600000003V27.707136000000034H335.77737600000006V90.94713600000003H319.5773760000001L318.377376 81.94713600000003H317.53737600000005Q315.377376 85.06713600000003 312.0773760000001 87.46713600000004Q308.77737600000006 89.86713600000003 304.757376 91.12713600000004Q300.73737600000004 92.38713600000003 296.29737600000004 92.38713600000003ZM370.577376 92.38713600000003Q364.457376 92.38713600000003 360.197376 90.52713600000003Q355.93737600000003 88.66713600000003 353.83737600000006 84.94713600000003Q351.73737600000004 81.22713600000003 351.73737600000004 75.94713600000003V41.98713600000003H343.457376V27.707136000000034H352.337376L356.41737600000005 9.22713600000003H371.29737600000004V27.707136000000034H383.657376V41.98713600000003H371.29737600000004V71.14713600000003Q371.29737600000004 74.50713600000003 372.61737600000004 76.30713600000003Q373.93737600000003 78.10713600000003 377.41737600000005 78.10713600000003H383.657376V90.34713600000003Q382.09737600000005 90.82713600000002 379.757376 91.36713600000002Q377.41737600000005 91.90713600000002 375.017376 92.14713600000002Q372.61737600000004 92.38713600000003 370.577376 92.38713600000003ZM431.65737600000006 92.38713600000003Q418.33737600000006 92.38713600000003 409.03737600000005 87.76713600000002Q399.73737600000004 83.14713600000003 394.93737600000003 73.66713600000003Q390.137376 64.18713600000004 390.137376 49.66713600000003Q390.137376 28.30713600000003 400.877376 17.68713600000003Q411.61737600000004 7.067136000000033 431.65737600000006 7.067136000000033Q442.817376 7.067136000000033 451.45737600000007 10.847136000000035Q460.09737600000005 14.627136000000036 464.95737600000007 22.127136000000032Q469.817376 29.62713600000003 469.817376 40.78713600000003H448.817376Q448.817376 35.50713600000003 446.71737600000006 31.72713600000003Q444.61737600000004 27.94713600000003 440.83737600000006 25.90713600000003Q437.05737600000003 23.86713600000003 431.65737600000006 23.86713600000003Q424.93737600000003 23.86713600000003 420.61737600000004 26.627136000000032Q416.29737600000004 29.387136000000034 414.257376 34.54713600000004Q412.21737600000006 39.707136000000034 412.21737600000006 47.02713600000003V52.42713600000003Q412.21737600000006 59.747136000000026 414.257376 64.96713600000004Q416.29737600000004 70.18713600000004 420.55737600000003 72.88713600000003Q424.817376 75.58713600000003 431.53737600000005 75.58713600000003Q437.29737600000004 75.58713600000003 441.3173760000001 73.66713600000003Q445.33737600000006 71.74713600000003 447.4373760000001 67.96713600000004Q449.53737600000005 64.18713600000004 449.53737600000005 58.90713600000003H469.817376Q469.817376 70.06713600000003 465.0773760000001 77.50713600000003Q460.33737600000006 84.94713600000003 451.757376 88.66713600000003Q443.17737600000004 92.38713600000003 431.65737600000006 92.38713600000003ZM497.657376 92.38713600000003Q493.697376 92.38713600000003 489.917376 91.60713600000003Q486.137376 90.82713600000002 483.077376 88.84713600000003Q480.017376 86.86713600000003 478.217376 83.38713600000003Q476.417376 79.90713600000004 476.417376 74.62713600000004Q476.417376 67.78713600000003 479.297376 63.46713600000003Q482.17737600000004 59.14713600000003 487.637376 56.68713600000003Q493.097376 54.22713600000003 500.837376 53.26713600000003Q508.577376 52.30713600000003 518.177376 52.30713600000003V48.34713600000003Q518.177376 45.58713600000003 517.0973759999999 43.72713600000003Q516.017376 41.86713600000003 513.917376 40.847136000000035Q511.817376 39.82713600000003 508.337376 39.82713600000003Q505.217376 39.82713600000003 502.877376 40.54713600000003Q500.537376 41.26713600000003 499.337376 42.64713600000003Q498.137376 44.02713600000003 498.137376 45.94713600000003V47.02713600000003H478.93737600000003Q478.817376 46.42713600000003 478.817376 46.00713600000003Q478.817376 45.58713600000003 478.817376 44.86713600000003Q478.817376 39.22713600000003 482.35737600000004 35.02713600000003Q485.897376 30.82713600000003 492.49737600000003 28.547136000000034Q499.097376 26.267136000000036 508.457376 26.267136000000036Q517.2173760000001 26.267136000000036 523.757376 28.427136000000033Q530.297376 30.58713600000003 534.077376 35.02713600000003Q537.857376 39.46713600000003 537.857376 46.66713600000003V73.66713600000003Q537.857376 75.70713600000003 538.997376 76.90713600000004Q540.137376 78.10713600000003 541.817376 78.10713600000003H545.897376V90.22713600000003Q544.577376 90.82713600000002 541.757376 91.60713600000003Q538.937376 92.38713600000003 534.977376 92.38713600000003Q530.897376 92.38713600000003 527.837376 91.36713600000003Q524.777376 90.34713600000003 522.797376 88.48713600000004Q520.817376 86.62713600000004 520.097376 84.10713600000003H519.257376Q516.977376 86.50713600000003 513.9173760000001 88.42713600000003Q510.85737600000004 90.34713600000003 506.83737600000006 91.36713600000003Q502.817376 92.38713600000003 497.657376 92.38713600000003ZM504.977376 78.82713600000002Q507.85737600000004 78.82713600000002 510.257376 77.98713600000002Q512.657376 77.14713600000003 514.397376 75.64713600000003Q516.137376 74.14713600000003 517.157376 71.98713600000002Q518.177376 69.82713600000002 518.177376 67.30713600000003V63.107136000000025Q511.337376 63.107136000000025 506.417376 64.06713600000003Q501.49737600000003 65.02713600000003 498.85737600000004 67.06713600000003Q496.217376 69.10713600000003 496.217376 72.22713600000003Q496.217376 74.50713600000003 497.35737600000004 76.00713600000003Q498.49737600000003 77.50713600000003 500.417376 78.16713600000003Q502.337376 78.82713600000002 504.977376 78.82713600000002ZM551.5373760000001 90.94713600000003V3.947136000000029H571.2173760000001V53.14713600000003L592.5773760000001 27.707136000000034H615.617376L593.1773760000001 52.78713600000003L616.4573760000001 90.94713600000003H594.017376L579.977376 66.34713600000003L571.2173760000001 74.86713600000003V90.94713600000003ZM653.297376 92.38713600000003Q642.497376 92.38713600000003 634.9373760000001 88.84713600000003Q627.377376 85.30713600000003 623.357376 77.98713600000002Q619.3373760000001 70.66713600000003 619.3373760000001 59.26713600000003Q619.3373760000001 48.10713600000003 623.297376 40.78713600000003Q627.257376 33.46713600000003 634.6973760000001 29.867136000000034Q642.137376 26.267136000000036 652.577376 26.267136000000036Q662.897376 26.267136000000036 670.037376 29.747136000000033Q677.177376 33.22713600000003 680.897376 40.42713600000003Q684.617376 47.62713600000003 684.617376 59.02713600000003V63.22713600000003H639.257376Q639.257376 68.26713600000002 640.6973760000001 71.74713600000003Q642.137376 75.22713600000003 645.137376 77.02713600000003Q648.137376 78.82713600000002 653.177376 78.82713600000002Q656.177376 78.82713600000002 658.4573760000001 78.10713600000003Q660.737376 77.38713600000003 662.297376 76.00713600000003Q663.857376 74.62713600000004 664.6973760000001 72.70713600000003Q665.537376 70.78713600000003 665.537376 68.38713600000003H684.617376Q684.617376 74.14713600000003 682.517376 78.64713600000003Q680.417376 83.14713600000003 676.337376 86.20713600000002Q672.257376 89.26713600000002 666.4373760000001 90.82713600000002Q660.617376 92.38713600000003 653.297376 92.38713600000003ZM639.377376 52.30713600000003H664.577376Q664.577376 49.18713600000003 663.797376 46.847136000000035Q663.017376 44.50713600000003 661.517376 42.94713600000003Q660.017376 41.387136000000034 657.917376 40.60713600000003Q655.817376 39.82713600000003 653.057376 39.82713600000003Q648.737376 39.82713600000003 645.857376 41.267136000000036Q642.977376 42.707136000000034 641.4173760000001 45.46713600000003Q639.857376 48.22713600000003 639.377376 52.30713600000003Z" fill="#ffffff"/></svg><span>시작하기</span></h1>
+  <p class="sub"><span class="nw">설치는 끝났습니다.</span> <span class="nw">아래 두 가지만 하면</span> <span class="nw">바로 편집을 맡길 수 있습니다.</span></p>
+
+  <div class="eng" id="engPick">
+    <div class="engHead"><b>편집을 맡길 AI</b><span class="engSub"><span class="nw">리뷰 페이지의</span> <span class="nw">‘피드백 반영’을</span> <span class="nw">이 AI가 합니다.</span> <span class="nw">언제든 바꿀 수 있습니다.</span></span></div>
+    <div class="seg" role="radiogroup">
+      <button data-eng="claude" role="radio"><b>Claude</b><small>Anthropic</small></button>
+      <button data-eng="codex" role="radio"><b>GPT</b><small>OpenAI Codex</small></button>
+      <button data-eng="gemini" role="radio"><b>Gemini</b><small>Google</small></button>
+    </div>
+  </div>
+
+  <section class="step" id="s1">
+    <div class="num"><span>1</span></div>
+    <div class="body">
+      <h2 id="s1Title">Claude 연결</h2>
+      <div id="claudeBox">
+      <p>편집을 해 주는 <span class="nw">Claude Code 를</span> <span class="nw">내 Claude 계정(Pro·Max)에</span> 연결합니다. <span class="nw">버튼을 누르고</span> 브라우저에서 <span class="nw">‘승인’만 누르면</span> <span class="nw">1년 동안</span> <span class="nw">다시 로그인할</span> <span class="nw">필요가 없습니다.</span></p>
+      <div class="row"><button class="primary" id="tokBtn">Claude 연결 (1년)</button><button id="loginBtn">일반 로그인</button><button class="primary hide" id="instBtn">Claude Code 다시 설치</button><a class="btnlink hide" id="authLink" target="_blank" rel="noopener">승인 화면 열기</a></div>
+      <p class="hint hide" id="codeHint">승인하면 브라우저에 코드가 나옵니다. 그 코드를 <span class="nw">복사해서 아래 칸에 붙여넣고</span> <span class="nw">‘확인’을 누릅니다.</span></p>
+      <div class="row hide" id="codeRow" style="margin-top:10px">
+        <input id="codeIn" placeholder="브라우저에 나온 코드를 붙여넣기">
+        <button id="codeBtn">확인</button>
+      </div>
+      <div class="state" id="s1State">확인 중…</div>
+      </div>
+      <div id="engBox" class="hide">
+        <p id="engDesc"></p>
+        <div class="gway hide" id="gA">
+          <h4>Google 구독으로 연결 <small>Google AI Pro·Ultra</small></h4>
+          <p class="hint"><span class="nw">Google의 Antigravity CLI로</span> <span class="nw">연결합니다.</span> <span class="nw">구독 한도를</span> <span class="nw">그대로 씁니다.</span></p>
+          <div class="row"><button class="primary hide" id="gAInst">Antigravity 설치</button><button class="primary hide" id="gACheck">Google 로그인</button><a class="btnlink hide" id="gALink" target="_blank" rel="noopener">브라우저가 안 열리면 여기를 누르십시오</a><button class="hide" id="gAUse">이 방식으로 바꾸기</button></div>
+          <div class="state" id="gAState"></div>
+        </div>
+        <div class="gway hide" id="gBHead" style="border:0;padding:0;margin-top:22px"><h4>API 키로 연결 <small>구독이 없을 때</small></h4></div>
+        <div class="row"><button class="primary hide" id="eInst">설치</button><button class="hide" id="gBUse">이 방식으로 바꾸기</button><button class="primary hide" id="eLogin">로그인</button><a class="btnlink hide" id="eLink" target="_blank" rel="noopener">로그인 화면 열기</a></div>
+        <p class="hint hide" id="gKeyOr" style="margin-top:14px"><span class="nw">결제를 등록한 API 키로</span> <span class="nw">연결합니다.</span> <span class="nw">무료 키는 하루 한도가 낮아</span> <span class="nw">영상 한 편을 끝내지 못합니다.</span></p>
+        <div class="row hide" id="gKeyRow" style="margin-top:6px">
+          <input id="gKey" type="password" autocomplete="off" placeholder="Gemini API 키 붙여넣기">
+          <button id="gKeyBtn">저장</button>
+        </div>
+        <p class="hint hide" id="gKeyHint"><a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a>에서 <span class="nw">‘API 키 만들기’를 누르고</span> <span class="nw">나온 키를 붙여넣습니다.</span> <span class="nw">키는 이 컴퓨터에만 저장됩니다.</span></p>
+        <div class="state" id="eState"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="step" id="sNew">
+    <div class="num"><span>2</span></div>
+    <div class="body">
+      <h2>첫 영상 만들기</h2>
+      <p><span class="nw">리뷰 페이지에서 ‘새 영상’을 누르고</span> <span class="nw">원본을 올리면</span> <span class="nw">AI 편집자가</span> <span class="nw">첫 편집을 만듭니다.</span> <span class="nw">처음이면 샘플로</span> <span class="nw">1분 만에 먼저</span> <span class="nw">해 볼 수 있습니다.</span></p>
+      <div class="row"><button class="primary" id="goNew">리뷰 페이지에서 시작 →</button></div>
+    </div>
+  </section>
+
+  <p class="sub" style="margin:26px 0 10px;font-weight:700;color:var(--text)"><span class="nw">여기부터는 선택입니다.</span> <span class="nw" style="font-weight:400;color:var(--muted)">Claude 앱에서 대화로도</span> <span class="nw" style="font-weight:400;color:var(--muted)">편집을 시키고 싶을 때만 합니다.</span></p>
+
+  <section class="step" id="s2">
+    <div class="num"><span>3</span></div>
+    <div class="body">
+      <h2 id="s2Title">Claude 앱에 작업 폴더 연결</h2>
+      <p id="s2Desc">Claude 앱이 이 폴더의 영상을 보고 편집할 수 있게 한 번만 연결합니다.</p>
+      <div class="row"><div class="path" id="wd"></div><button id="copyWd">경로 복사</button></div>
+      <ol class="how" id="s2How">
+        <li><b>Claude 앱</b>에서 <b>새 대화</b>를 엽니다</li>
+        <li><span class="nw">입력창 왼쪽의 <b>+</b> →</span> <span class="nw"><b>폴더 추가</b>를 누릅니다</span></li>
+        <li><span class="nw">폴더 선택 창 위쪽 주소칸에</span> <span class="nw"><b>붙여넣기(<span class="kbdv">Ctrl+V</span>)</b> 하고</span> <span class="nw"><b>폴더 선택</b>을 누릅니다</span></li>
+      </ol>
+      <div class="row"><button id="doneBtn">연결했습니다</button></div>
+      <div class="state" id="s2State"></div>
+    </div>
+  </section>
+
+  <section class="step" id="s3">
+    <div class="num"><span>4</span></div>
+    <div class="body">
+      <h2>대화로 첫 프로젝트 시키기</h2>
+      <p><span class="nw">프로젝트 폴더를 만들고,</span> <span class="nw">AI에게 보낼 요청 문장을</span> <span class="nw">복사해 두겠습니다.</span></p>
+      <div class="row"><input id="pName" placeholder="프로젝트 이름 (예: 펨테크데모데이)"></div>
+      <div class="row" style="margin-top:8px"><input id="pKind" placeholder="만들 영상 (예: 2분 하이라이트 4K, 30초 세로 릴스)"></div>
+      <div class="row" style="margin-top:10px"><button class="primary" id="pBtn">폴더 만들기</button><button id="bgmBtn">BGM 폴더 열기</button></div>
+      <div class="msg hide" id="pMsg"></div>
+      <div class="state" id="s3State"></div>
+    </div>
+  </section>
+
+  <section class="step" id="s4">
+    <div class="num"><span>5</span></div>
+    <div class="body">
+      <h2>설치 확인</h2>
+      <p><span class="nw">6초짜리 시험 영상을 만들어서</span> <span class="nw">영상 만들기가 잘 되는지 확인합니다.</span> <span class="nw">캡컷이 설치되어 있으면</span> <span class="nw">캡컷 프로젝트도 만들어 봅니다.</span> <span class="nw">1~2분 걸립니다.</span></p>
+      <div class="row"><button id="stBtn">설치 확인 실행</button><button id="capBtn" class="hide">캡컷 프로젝트 폴더 열기</button></div>
+      <pre class="hide" id="stLog"></pre>
+    </div>
+  </section>
+
+  <section class="step" id="sAgent">
+    <div class="num"><span>+</span></div>
+    <div class="body">
+      <h2>AI 에이전트 연결 <small style="font-weight:400;opacity:.7">선택</small></h2>
+      <p><span class="nw">뮤즈 같은 AI 에이전트가</span> <span class="nw">이 컴퓨터의 CutCake에</span> <span class="nw">편집을 시키게 합니다.</span> <span class="nw">쓰지 않으면 그대로 두십시오.</span></p>
+      <div class="row"><button id="agentGo">AI 에이전트 연결 열기</button></div>
+    </div>
+  </section>
+
+  <section class="step" id="sResolve">
+    <div class="num"><span>+</span></div>
+    <div class="body">
+      <h2>다빈치 리졸브 프로 모드 <small style="font-weight:400;opacity:.7">선택</small></h2>
+      <p><span class="nw">다빈치 리졸브 Studio를 직접 쓰면서</span> <span class="nw">CutCake와 같이 작업합니다.</span> <span class="nw">쓰지 않으면 그대로 두십시오.</span></p>
+      <div class="row"><button id="resolveGo">프로 모드 설정 열기</button></div>
+    </div>
+  </section>
+
+  <div class="foot">
+    <button id="openRoot">작업 폴더 열기</button>
+    <button class="primary" id="goReview">리뷰 페이지로 →</button>
+  </div>
+  <p class="hint" style="margin-top:18px"><a id="guideLink" href="https://cutcakeai.com/guide?lang=ko#connect" target="_blank" rel="noopener" style="color:var(--text);font-weight:700;text-underline-offset:3px">자세한 사용 설명서 보기 →</a> <span class="nw">화면 그림과 함께</span> <span class="nw">웹에서 봅니다.</span></p>
+  <div class="ver">
+    <span id="verTxt">CutCake</span>
+    <span class="row"><button id="upCheck">업데이트 확인</button><button class="primary hide" id="upGo">업데이트</button></span>
+  </div>
+</div>
+<style>.nw { white-space: nowrap; }
+  .btnlink { font-weight: 700; border-radius: 10px; padding: 10px 16px; border: 1px solid var(--accent); color: var(--text); text-decoration: none; }
+  .hint { color: var(--muted); font-size: 13px; margin: 10px 0 0; }
+  .gway { border: 1px solid var(--line, #2a2a30); border-radius: 14px; padding: 16px 18px; margin-top: 14px; }
+  .gway.on { border-color: var(--green); }
+  .gway h4 { margin: 0; font-size: 15px; font-weight: 700; display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
+  .gway h4 small { font-weight: 500; color: var(--muted); font-size: 12.5px; }
+  .gway .row { margin-top: 12px; }
+  .gway code { background: rgba(255,255,255,.08); padding: 1px 6px; border-radius: 6px; font-size: 12.5px; }
+  .ver { display:flex; justify-content: space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-top: 28px; padding-top: 16px;
+    border-top: 1px solid var(--line); color: var(--muted); font-size: 13.5px; }
+  .ver button { padding: 7px 13px; font-size: 13px; }
+  .state .detail { color: var(--dim); font-size: 12px; overflow-wrap: anywhere; }
+  .eng { background: var(--panel); border:1px solid var(--line); border-radius: var(--r); padding: 16px 18px; margin-bottom: 14px; }
+  .engHead { display:flex; flex-wrap:wrap; gap:4px 12px; align-items:baseline; margin-bottom: 12px; }
+  .engHead b { font-size: 16px; }
+  .engSub { color: var(--muted); font-size: 13px; }
+  .seg { display:grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .seg button { display:flex; flex-direction:column; align-items:center; gap:2px; padding: 12px 6px; font-weight:700; }
+  .seg button small { color: var(--muted); font-weight: 500; font-size: 12px; white-space: nowrap; }
+  .seg button.on { border-color: var(--accent); background: var(--accent-soft); }
+  .seg button .dot { display:none; }
+  .seg button.ready small::after { content: " ✓"; color: var(--green); }</style>
+<script>
+const $ = (id) => document.getElementById(id);
+const api = async (p, body) => {
+  const r = await fetch(p, body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  return r.json();
+};
+const copy = async (t) => { try { await navigator.clipboard.writeText(t); return true; } catch (e) {
+  const ta = document.createElement("textarea"); ta.value = t; document.body.appendChild(ta); ta.select();
+  const ok = document.execCommand("copy"); ta.remove(); return ok; } };
+let S = null, poll = null, mode = "token", autoInst = false, ENG = "claude";
+const NAMES = { claude: "Claude", codex: "GPT", gemini: "Gemini" };
+const engInfo = (id) => ((S && S.engines && S.engines.list) || []).find((e) => e.id === id) || {};
+const engReady = (id) => { const e = engInfo(id); return !!(e.installed && e.loggedIn); };
+const ESC = (x) => String(x || "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const STEP2 = {
+  claude: null,
+  codex: ["GPT로 첫 편집 맡기기", '<span class="nw">첫 편집은 Codex 앱에서</span> <span class="nw">이 작업 폴더를 열고</span> <span class="nw">요청하면 됩니다.</span> <span class="nw">규칙은 CLAUDE.md 와 같은 내용이</span> <span class="nw">AGENTS.md 로 들어갑니다.</span>',
+          ["<b>Codex 앱</b>에서 <b>프로젝트 열기</b>를 누릅니다", "위 경로를 붙여넣어 <b>이 폴더</b>를 고릅니다", "4번에서 복사한 문장을 보내면 편집이 시작됩니다"]],
+  gemini: ["Gemini로 첫 편집 맡기기", '<span class="nw">첫 편집은 Antigravity를</span> <span class="nw">이 작업 폴더에서 열고</span> <span class="nw">요청하면 됩니다.</span> <span class="nw">규칙은 CLAUDE.md 와 같은 내용이</span> <span class="nw">GEMINI.md 로 들어갑니다.</span>',
+          ["터미널에서 <b>이 폴더</b>로 <span class=\"nw\">이동합니다 (위 경로 복사)</span>", "<b>agy</b> 를 입력해 실행합니다 <span class=\"nw\">(API 키로 연결했으면 <b>gemini</b>)</span>", "4번에서 복사한 문장을 보내면 편집이 시작됩니다"]],
+};
+let s2Orig = null;
+function engShow() {
+  const E = S.engines || { current: "claude", list: [] };
+  if (!engShow.busy) ENG = E.current || "claude";
+  document.querySelectorAll(".seg button").forEach((b) => {
+    b.classList.toggle("on", b.dataset.eng === ENG); b.setAttribute("aria-checked", b.dataset.eng === ENG);
+    b.classList.toggle("ready", engReady(b.dataset.eng));
+  });
+  $("s1Title").textContent = NAMES[ENG] + " 연결";
+  $("claudeBox").classList.toggle("hide", ENG !== "claude");
+  $("engBox").classList.toggle("hide", ENG === "claude");
+  if (!s2Orig) s2Orig = [$("s2Title").textContent, $("s2Desc").innerHTML, $("s2How").innerHTML];
+  const st2 = STEP2[ENG];
+  $("s2Title").textContent = st2 ? st2[0] : s2Orig[0];
+  $("s2Desc").innerHTML = st2 ? st2[1] : s2Orig[1];
+  $("s2How").innerHTML = st2 ? st2[2].map((x) => "<li>" + x + "</li>").join("") : s2Orig[2];
+  if (ENG === "claude") return;
+  const e = engInfo(ENG), I = E.install || {}, L = E.login || {};
+  const instRun = I.running && I.name === ENG;
+  $("engDesc").innerHTML = ENG === "codex"
+    ? '<span class="nw">OpenAI의 Codex 를</span> <span class="nw">내 ChatGPT 계정(Plus·Pro)에</span> <span class="nw">연결합니다.</span> <span class="nw">처음 한 번 설치하고</span> <span class="nw">로그인하면 됩니다.</span>'
+    : '<span class="nw">Gemini 를 연결하는 방법은</span> <span class="nw">두 가지입니다.</span> <span class="nw">Google AI Pro·Ultra 구독이 있으면</span> <span class="nw">구독으로,</span> <span class="nw">없으면 결제를 등록한 API 키로</span> <span class="nw">연결합니다.</span>';
+  ["gA", "gBHead"].forEach((id) => $(id).classList.toggle("hide", ENG !== "gemini"));
+  $("gBUse").classList.add("hide");
+  if (ENG === "gemini") return gemShow(e, I, L);
+  $("eInst").classList.toggle("hide", !!e.installed || instRun);
+  $("eInst").textContent = (I.error && I.name === ENG) ? "다시 설치" : NAMES[ENG] + " 설치";
+  const lRun = L.running && (!L.name || L.name === ENG);
+  $("eLogin").classList.toggle("hide", !e.installed || lRun || e.loggedIn);
+  $("eLogin").textContent = ENG === "gemini" ? "Google 계정으로 로그인" : "ChatGPT로 로그인";
+  $("eLink").classList.toggle("hide", !(lRun && L.url)); if (L.url) $("eLink").href = L.url;
+  const needKey = ENG === "gemini" && e.installed;
+  $("gKeyRow").classList.toggle("hide", !needKey || (e.loggedIn && !engShow.editKey));
+  $("gKeyHint").classList.toggle("hide", !needKey || (e.loggedIn && !engShow.editKey));
+  const es = $("eState");
+  es.className = "state" + ((I.error && I.name === ENG) || (L.error && L.name === ENG && !e.loggedIn && !(L.running)) ? " err" : engReady(ENG) ? " ok" : "");
+  es.innerHTML = instRun ? `${ESC(I.step || "설치")} 중입니다 <span class="nw">(2~4분)${I.seconds ? " · " + I.seconds + "초" : ""}</span>`
+    : (I.error && I.name === ENG) ? ESC(I.error) + (I.error_en ? ' <span class="nw">그다음 ‘다시 설치’를 눌러 주십시오.</span>' : ' <span class="nw">인터넷 연결을 확인하고</span> <span class="nw">‘다시 설치’를 눌러 주십시오.</span>') + (I.detail ? `<br><small class="detail">자세히: ${ESC(I.detail)}</small>` : "")
+    : !e.installed ? '<span class="nw">아직 설치 전입니다.</span> <span class="nw">버튼 하나로</span> <span class="nw">창 없이 설치합니다.</span>'
+    : lRun ? (ENG === "gemini" ? '<span class="nw">브라우저에 열린 Google 화면에서</span> <span class="nw">로그인을 마쳐 주십시오.</span> <span class="nw">끝나면 여기가 자동으로 바뀝니다.</span>' : '<span class="nw">브라우저에서</span> <span class="nw">로그인을 마쳐 주십시오.</span> <span class="nw">화면이 안 보이면</span> <span class="nw">위의 ‘로그인 화면 열기’를 누릅니다.</span>')
+    : (L.error && L.name === ENG && !e.loggedIn) ? ESC(L.error)
+    : e.loggedIn ? (ENG === "gemini" ? '연결됨 · ' + (e.how ? '<span class="nw">' + ESC(e.how) + "</span> · " : "") + '<span class="nw">피드백 반영을 Gemini가 합니다</span> <a href="#" id="gKeyEdit" class="nw">연결 바꾸기</a>'
+            + (L.error && L.name === ENG ? '<br><small class="detail">' + ESC(L.error) + "</small>" : "") : '연결됨 · <span class="nw">피드백 반영을 GPT가 합니다</span>')
+    : ENG === "codex" ? '<span class="nw">설치됐습니다.</span> <span class="nw">‘ChatGPT로 로그인’을 누릅니다.</span>' : '<span class="nw">설치됐습니다.</span> <span class="nw">아래에 결제를 등록한</span> <span class="nw">API 키를 넣습니다.</span>';
+  const ke = document.getElementById("gKeyEdit"); if (ke) ke.onclick = (ev) => { ev.preventDefault(); engShow.editKey = true; engShow(); };
+  if (instRun || L.running) { clearTimeout(engShow.t); engShow.t = setTimeout(refresh, 2500); }
+  $("gKeyOr").classList.toggle("hide", $("gKeyRow").classList.contains("hide"));
+}
+// Gemini: 구독(Antigravity) 칸과 API 키 칸을 따로 보여 준다
+function gemShow(e, I, L) {
+  const NW = (...a) => a.map((x) => '<span class="nw">' + x + "</span>").join(" ");
+  const aInst = I.running && I.name === "agy", cInst = I.running && I.name === "gemini";
+  const lRun = L.running && (!L.name || L.name === "gemini");
+  const onA = e.mode === "agy", onK = e.mode === "key";
+  // ── 구독 (Antigravity)
+  $("gA").classList.toggle("on", onA);
+  $("gAInst").classList.toggle("hide", !!e.agy || aInst);
+  $("gAInst").textContent = (I.error && I.name === "agy") ? "다시 설치" : "Antigravity 설치";
+  $("gACheck").classList.toggle("hide", !e.agy || lRun || onA);
+  $("gAUse").classList.toggle("hide", !(e.agyReady && onK));
+  const a = $("gAState");
+  a.className = "state" + ((I.error && I.name === "agy") || (L.error && !lRun && !onA) ? " err" : onA ? " ok" : "");
+  a.innerHTML = aInst ? NW("Antigravity를 설치하고 있습니다", "(1~2분)")
+    : (I.error && I.name === "agy") ? ESC(I.error) + " " + NW("인터넷 연결을 확인하고", "‘다시 설치’를 눌러 주십시오.") + (I.detail ? `<br><small class="detail">자세히: ${ESC(I.detail)}</small>` : "")
+    : !e.agy ? NW("아직 설치 전입니다.", "버튼 하나로", "창 없이 설치합니다.")
+    : (lRun && L.step === "status") ? NW("로그인 상태를", "확인하고 있습니다")
+    : (lRun && L.step === "update") ? NW("Antigravity를 새 판으로", "올리고 있습니다", "(1~2분)")
+    : (lRun && L.step === "login") ? NW("브라우저가 열립니다.", "Google 구독 계정으로", "로그인해 주십시오.", "끝나면 자동으로 이어집니다.")
+    : lRun ? NW("로그인됐습니다.", "Antigravity가 답하는지", "확인하고 있습니다", "(10~30초)")
+    : (L.error && !onA) ? ESC(L.error)
+    : onA ? "연결됨 · " + NW("Google 구독 (Antigravity)") + " · " + NW("피드백 반영을 Gemini가 합니다")
+    : e.agyReady ? NW("확인됐습니다.", "지금은 API 키로", "연결되어 있습니다.")
+    : NW("설치됐습니다.", "‘Google 로그인’을 누르면", "브라우저가 열립니다.", "Google 구독 계정으로", "로그인하면 연결됩니다.");
+  $("gALink").classList.toggle("hide", !(lRun && L.step === "login" && L.url)); if (L.url) $("gALink").href = L.url;
+  // ── API 키 (Gemini CLI)
+  $("eInst").classList.toggle("hide", !!e.cli || cInst);
+  $("eInst").textContent = (I.error && I.name === "gemini") ? "다시 설치" : "Gemini CLI 설치";
+  $("eLogin").classList.add("hide"); $("eLink").classList.add("hide");
+  const showKey = !!e.cli && (!e.hasKey || engShow.editKey);
+  ["gKeyRow", "gKeyHint", "gKeyOr"].forEach((id) => $(id).classList.toggle("hide", !showKey));
+  $("gBUse").classList.toggle("hide", !(e.cli && e.hasKey && onA));
+  const es = $("eState");
+  es.className = "state" + ((I.error && I.name === "gemini") ? " err" : onK ? " ok" : "");
+  es.innerHTML = cInst ? `${ESC(I.step || "설치")} 중입니다 <span class="nw">(2~4분)${I.seconds ? " · " + I.seconds + "초" : ""}</span>`
+    : (I.error && I.name === "gemini") ? ESC(I.error) + " " + (I.error_en ? NW("그다음 ‘다시 설치’를 눌러 주십시오.") : NW("인터넷 연결을 확인하고", "‘다시 설치’를 눌러 주십시오.")) + (I.detail ? `<br><small class="detail">자세히: ${ESC(I.detail)}</small>` : "")
+    : !e.cli ? NW("API 키로 쓰려면", "Gemini CLI를", "먼저 설치합니다.")
+    : onK ? "연결됨 · " + NW("API 키") + " · " + NW("피드백 반영을 Gemini가 합니다") + ' <a href="#" id="gKeyEdit" class="nw">키 바꾸기</a>'
+    : e.hasKey ? NW("키가 저장되어 있습니다.", "지금은 Google 구독으로", "연결되어 있습니다.")
+    : NW("설치됐습니다.", "아래에 결제를 등록한", "API 키를 넣습니다.");
+  const ke = document.getElementById("gKeyEdit"); if (ke) ke.onclick = (ev) => { ev.preventDefault(); engShow.editKey = true; engShow(); };
+  if (aInst || cInst || lRun) { clearTimeout(engShow.t); engShow.t = setTimeout(refresh, 2500); }
+}
+$("gAInst").onclick = async () => { $("gAInst").classList.add("hide"); $("gAState").textContent = "설치를 시작하는 중…"; await api("/api/setup/engine_install", { engine: "gemini", what: "agy" }); setTimeout(refresh, 800); };
+$("gACheck").onclick = async () => {
+  $("gACheck").disabled = true; const r = await api("/api/setup/engine_login", { engine: "gemini" }); $("gACheck").disabled = false;
+  if (r.error) { $("gAState").className = "state err"; $("gAState").textContent = r.error; return; }
+  setTimeout(refresh, 1200);
+};
+$("gAUse").onclick = async () => { await api("/api/setup/gemini_mode", { mode: "agy" }); refresh(); };
+$("gBUse").onclick = async () => { await api("/api/setup/gemini_mode", { mode: "key" }); refresh(); };
+document.querySelectorAll(".seg button").forEach((b) => b.onclick = async () => {
+  engShow.busy = true; ENG = b.dataset.eng; engShow.editKey = false; engShow();
+  await api("/api/setup/engine", { engine: ENG });
+  engShow.busy = false; refresh();
+});
+async function refresh() {
+  S = await api("/api/setup/status");
+  $("wd").textContent = S.workdir;
+  engShow();
+  $("s2").classList.toggle("done", S.folder_added);
+  $("s2State").className = "state" + (S.folder_added ? " ok" : "");
+  $("s2State").textContent = S.folder_added ? "연결했습니다" : "";
+  $("s3").classList.toggle("done", S.projects.length > 0);
+  $("s3State").textContent = S.projects.length ? "프로젝트: " + S.projects.join(", ") : "";
+  $("capBtn").classList.toggle("hide", !S.capcut);
+  document.querySelectorAll(".kbdv").forEach((e) => { e.textContent = S.platform === "mac" ? "⌘V" : "Ctrl+V"; });
+  const c = S.claude || {};
+  const t = S.token || {};
+  const soon = t.has && t.days_left < 30;
+  if (ENG !== "claude") { $("s1").classList.toggle("done", engReady(ENG)); return; }
+  $("s1").classList.toggle("done", !!t.has || !!c.loggedIn);
+  $("s1State").className = "state" + ((!c.installed && (S.claude_install || {}).error) || t.error ? " err" : (t.has && !soon) || c.loggedIn ? " ok" : "");
+  const ci = S.claude_install || {};
+  if (!c.installed && !ci.tried && !ci.running && !autoInst) { autoInst = true; api("/api/setup/claude_install", {}).then(() => setTimeout(refresh, 1500)); }
+  $("tokBtn").disabled = $("loginBtn").disabled = !c.installed;
+  $("instBtn").classList.toggle("hide", c.installed || ci.running || !ci.error);
+  $("s1State").textContent = !c.installed ? (ci.running || (!ci.tried && autoInst)
+      ? `편집에 필요한 Claude Code 를 설치하는 중입니다 (1~2분)${ci.seconds ? " · " + ci.seconds + "초" : ""}`
+      : ci.error ? ci.error + " 인터넷 연결을 확인하고 ‘다시 설치’를 눌러 주십시오."
+      : "Claude Code 를 설치하는 중입니다…")
+    : t.running ? (t.url ? "__WAIT__" : "승인 화면을 준비하는 중입니다…")
+    : S.login.running ? "브라우저에서 로그인을 마쳐 주십시오…"
+    : t.error ? t.error
+    : t.has ? (soon ? `연결이 ${t.until}에 끝납니다. 버튼을 한 번 더 눌러 주십시오.` : `연결됨 · ${t.until}까지 자동으로 편집합니다`)
+    : c.loggedIn ? `로그인됨${c.email ? " · " + c.email : ""} — 몇 주 뒤 만료되니 ‘Claude 연결 (1년)’을 권합니다`
+    : "아직 연결 전입니다";
+  if ($("s1State").textContent === "__WAIT__") {
+    $("s1State").className = "state";
+    $("s1State").innerHTML = '<span class="nw">브라우저의 승인 화면에서</span> <span class="nw">‘승인’을 눌러 주십시오.</span> <span class="nw">화면이 안 보이면</span> <span class="nw">위의 ‘승인 화면 열기’를 누릅니다.</span>';
+  }
+  $("tokBtn").textContent = t.has ? "다시 연결 (1년)" : "Claude 연결 (1년)";
+  const needCode = mode === "token" ? (t.needs_code && !t.has) : (S.login.needs_code && !c.loggedIn);
+  $("codeRow").classList.toggle("hide", !needCode);
+  const aurl = mode === "token" ? (t.running && t.url) : (S.login.running && S.login.url);
+  $("authLink").classList.toggle("hide", !aurl); if (aurl) $("authLink").href = aurl;
+  $("codeHint").classList.toggle("hide", !needCode);
+  if (!c.installed && ci.error && ci.detail) {
+    const sm = document.createElement("small"); sm.className = "detail"; sm.textContent = "자세히: " + ci.detail;
+    $("s1State").append(document.createElement("br"), sm);
+  }
+  if ((S.login.running && !c.loggedIn) || t.running || (!c.installed && !ci.error)) { clearTimeout(poll); poll = setTimeout(refresh, 2500); }
+}
+$("tokBtn").onclick = async () => {
+  mode = "token";
+  $("tokBtn").disabled = true; $("s1State").className = "state"; $("s1State").textContent = "승인 창을 여는 중…";
+  const r = await api("/api/setup/token", {});
+  $("tokBtn").disabled = false;
+  if (r.fallback) return $("loginBtn").onclick();
+  if (r.error) { $("s1State").className = "state err"; $("s1State").textContent = r.error; return; }
+  if (r.url) $("s1State").innerHTML = `브라우저에서 ‘승인’을 눌러 주십시오. 창이 안 열렸으면 <a href="${r.url}" target="_blank">여기</a>를 누릅니다.`;
+  setTimeout(refresh, 2500);
+};
+$("loginBtn").onclick = async () => {
+  mode = "login";
+  $("loginBtn").disabled = true; $("s1State").textContent = "로그인 창을 여는 중…";
+  const r = await api("/api/setup/login", {});
+  $("loginBtn").disabled = false;
+  if (r.error) { $("s1State").className = "state err"; $("s1State").textContent = r.error; return; }
+  if (r.url) $("s1State").innerHTML = `브라우저에서 로그인을 마쳐 주십시오. 창이 안 열렸으면 <a href="${r.url}" target="_blank">여기</a>를 누릅니다.`;
+  setTimeout(refresh, 2500);
+};
+$("codeBtn").onclick = async () => {
+  $("codeBtn").disabled = true; $("s1State").className = "state"; $("s1State").textContent = "확인하는 중… (최대 20초)";
+  const r = await api(mode === "token" ? "/api/setup/token_code" : "/api/setup/code", { code: $("codeIn").value }).catch(() => ({}));
+  $("codeBtn").disabled = false;
+  if (r && r.error) { $("s1State").className = "state err"; $("s1State").textContent = r.error; }
+  setTimeout(refresh, 1500);
+};
+$("copyWd").onclick = async () => { $("copyWd").textContent = (await copy(S.workdir)) ? "복사했습니다" : "직접 복사해 주십시오"; };
+$("doneBtn").onclick = async () => { await api("/api/setup/folder_added", { value: true }); refresh(); };
+$("pBtn").onclick = async () => {
+  const r = await api("/api/setup/project", { name: $("pName").value, kind: $("pKind").value });
+  const m = $("pMsg"); m.classList.remove("hide");
+  if (r.error) { m.textContent = r.error; return; }
+  const ok = await copy(r.message);
+  m.innerHTML = `폴더를 열었습니다. 거기에 촬영 원본을 넣고, ${ENG === "codex" ? "Codex 앱(작업 폴더를 연 프로젝트)" : ENG === "gemini" ? "Gemini CLI(작업 폴더에서 연 창)" : "Claude 앱(작업 폴더를 연결한 대화)"}에 <b>${S.platform === "mac" ? "⌘V" : "Ctrl+V"}</b> 로 붙여넣어 보내면 편집이 시작됩니다.<br><br>`
+    + `${ok ? "복사된 문장" : "이 문장을 복사해서 보냅니다"}: <b>${r.message.replace(/</g, "&lt;")}</b>`;
+  refresh();
+};
+$("eInst").onclick = async () => { $("eInst").classList.add("hide"); $("eState").textContent = "설치를 시작하는 중…"; await api("/api/setup/engine_install", { engine: ENG }); setTimeout(refresh, 800); };
+$("eLogin").onclick = async () => {
+  $("eLogin").disabled = true; const r = await api("/api/setup/engine_login", { engine: ENG }); $("eLogin").disabled = false;
+  if (r.error) { $("eState").className = "state err"; $("eState").textContent = r.error; return; }
+  setTimeout(refresh, 2000);
+};
+$("gKeyBtn").onclick = async () => {
+  $("gKeyBtn").disabled = true; const r = await api("/api/setup/gemini_key", { key: $("gKey").value }); $("gKeyBtn").disabled = false;
+  if (r.error) { $("eState").className = "state err"; $("eState").textContent = r.error; return; }
+  $("gKey").value = ""; engShow.editKey = false; refresh();
+};
+$("instBtn").onclick = async () => { $("instBtn").classList.add("hide"); await api("/api/setup/claude_install", { force: true }); setTimeout(refresh, 800); };
+$("bgmBtn").onclick = () => api("/api/setup/open", { which: "bgm" });
+$("capBtn").onclick = () => api("/api/setup/open", { which: "capcut" });
+$("openRoot").onclick = () => api("/api/setup/open", { which: "root" });
+$("goReview").onclick = () => { location.href = "/"; };
+$("goNew").onclick = () => { location.href = "/"; };
+$("stBtn").onclick = async () => {
+  $("stBtn").disabled = true; $("stLog").classList.remove("hide"); $("stLog").textContent = "시작하는 중…";
+  await api("/api/setup/selftest", {});
+  const tick = async () => {
+    const r = await api("/api/setup/selftest");
+    $("stLog").textContent = r.log || "…"; $("stLog").scrollTop = 1e9;
+    if (r.running) setTimeout(tick, 1500); else $("stBtn").disabled = false;
+  };
+  setTimeout(tick, 1200);
+};
+refresh();
+if (location.hash === "#new") setTimeout(() => { $("s3").scrollIntoView({ behavior: "smooth" }); $("pName").focus(); }, 300);
+
+// ---------- 버전·업데이트 ----------
+function verShow(u, msg) {
+  const has = u.available;
+  $("verTxt").innerHTML = msg || (has ? `CutCake v${u.current} · <span class="nw">새 버전 v${u.latest}가 있습니다</span>`
+    : `CutCake v${u.current}` + (u.latest ? ` · <span class="nw">최신 버전입니다</span>` : ""));
+  $("upGo").classList.toggle("hide", !has);
+  if (has) $("upGo").textContent = `v${u.latest}로 업데이트`;
+}
+(async () => { try { verShow(await api("/api/update")); } catch (e) {} })();
+$("upCheck").onclick = async () => {
+  $("upCheck").disabled = true; $("verTxt").textContent = "확인하는 중…";
+  try { const u = await api("/api/update", { action: "check" }); verShow(u, u.error && !u.latest ? "지금은 확인할 수 없습니다. 인터넷 연결을 확인해 주십시오." : ""); }
+  catch (e) { $("verTxt").textContent = "지금은 확인할 수 없습니다."; }
+  $("upCheck").disabled = false;
+};
+$("upGo").onclick = async () => {
+  const b = $("upGo"); b.disabled = true; $("upCheck").disabled = true;
+  const r = await fetch("/api/update", { method: "POST", headers: { "Content-Type": "application/json" }, body: '{"action":"apply"}' }).catch(() => null);
+  const back = (t) => { $("verTxt").textContent = t; b.disabled = false; $("upCheck").disabled = false; };
+  if (!r) return back("업데이트하지 못했습니다. 다시 눌러 주십시오.");
+  if (r.status === 403) return back("업데이트는 컴퓨터에서 눌러 주십시오.");
+  if (r.status === 409) return back("피드백 반영 작업이 끝난 뒤에 업데이트할 수 있습니다.");
+  let want = "";
+  for (let i = 0; i < 900; i++) {
+    await new Promise((res) => setTimeout(res, 1000));
+    let u; try { u = await (await fetch("/api/update", { cache: "no-store" })).json(); } catch (e) { $("verTxt").textContent = "다시 켜는 중…"; continue; }
+    if (u.done_version) want = u.done_version;
+    if (u.state === "downloading") $("verTxt").textContent = `받는 중 ${u.progress || 0}%`;
+    else if (u.state === "applying") $("verTxt").textContent = "설치하는 중…";
+    else if (u.state === "restarting") $("verTxt").textContent = "다시 켜는 중…";
+    else if (u.state === "error") return back("업데이트하지 못했습니다: " + (u.message || ""));
+    if (want && u.current === want) { location.reload(); return; }
+  }
+};
+</script>
+<script>
+// ---------- English: 브라우저 언어(또는 리뷰 페이지에서 고른 언어)가 한국어가 아니면 화면 글을 영어로 바꾼다 ----------
+(() => {
+  let lang = ""; try { lang = localStorage.getItem("review.lang") || ""; } catch (e) {}
+  if (!lang) lang = /^ko/i.test(navigator.language || "") ? "ko" : "en";
+  if (lang !== "en") return;
+  document.documentElement.lang = "en";
+  { const g = document.getElementById("guideLink"); if (g) g.href = g.href.replace("lang=ko", "lang=en"); }
+  const K = '<span class="kbdv"></span>';
+  const M = {
+    "CutCake 시작하기": "CutCake — Get started", "시작하기": "Get started",
+    "설치는 끝났습니다. 아래 두 가지만 하면 바로 편집을 맡길 수 있습니다.": "Installation is done. Two steps and you can hand off your first edit.",
+    "편집을 맡길 AI": "Your AI editor",
+    "리뷰 페이지의 ‘피드백 반영’을 이 AI가 합니다. 언제든 바꿀 수 있습니다.": "This AI does the editing when you press ‘Apply feedback’. You can switch any time.",
+    "편집을 해 주는 Claude Code 를 내 Claude 계정(Pro·Max)에 연결합니다. 버튼을 누르고 브라우저에서 ‘승인’만 누르면 1년 동안 다시 로그인할 필요가 없습니다.": "Connect Claude Code, which does the editing, to your Claude account (Pro or Max). Press the button, click ‘Authorize’ in your browser, and you won't need to sign in again for a year.",
+    "Claude 연결 (1년)": "Connect Claude (1 year)", "다시 연결 (1년)": "Reconnect (1 year)", "일반 로그인": "Regular sign-in",
+    "Claude Code 다시 설치": "Reinstall Claude Code", "승인 화면 열기": "Open the authorization page",
+    "승인하면 브라우저에 코드가 나옵니다. 그 코드를 복사해서 아래 칸에 붙여넣고 ‘확인’을 누릅니다.": "After you authorize, your browser shows a code. Copy it, paste it below and press ‘Confirm’.",
+    "브라우저에 나온 코드를 붙여넣기": "Paste the code from your browser", "확인": "Confirm", "확인 중…": "Checking…",
+    "설치": "Install", "로그인": "Sign in", "Google 계정으로 로그인": "Sign in with Google", "연결 바꾸기": "Change connection", "Google 계정": "Google account", "API 키": "API key",
+    "결제를 등록한 API 키로 연결합니다. 무료 키는 하루 한도가 낮아 영상 한 편을 끝내지 못합니다.": "Connect with an API key that has billing turned on. A free key has a low daily limit and cannot finish one video.",
+    "Google의 Gemini CLI 를 결제를 등록한 API 키로 연결합니다. Google 계정 로그인 방식은 지금 점검 중입니다.": "Connect Google's Gemini CLI with an API key that has billing turned on. Signing in with a Google account is under maintenance for now.",
+    "Gemini 를 연결하는 방법은 두 가지입니다. Google AI Pro·Ultra 구독이 있으면 구독으로, 없으면 결제를 등록한 API 키로 연결합니다.": "There are two ways to connect Gemini: with a Google AI Pro or Ultra plan, or with an API key that has billing turned on.",
+    "Google 구독으로 연결 Google AI Pro·Ultra": "Connect with a Google plan <small>Google AI Pro · Ultra</small>",
+    "Google의 Antigravity CLI로 연결합니다. 구독 한도를 그대로 씁니다.": "Connects through Google\'s Antigravity CLI and uses your plan\'s limits.",
+    "Antigravity 설치": "Install Antigravity",
+    "Google 로그인": "Sign in with Google",
+    "브라우저가 안 열리면 여기를 누르십시오": "If the browser did not open, press here",
+    "이 방식으로 바꾸기": "Switch to this",
+    "Gemini CLI 설치": "Install Gemini CLI",
+    "다시 설치": "Install again",
+    "API 키로 연결 구독이 없을 때": "Connect with an API key <small>if you have no plan</small>",
+    "Antigravity를 설치하고 있습니다 (1~2분)": "Installing Antigravity (1–2 min)",
+    "아직 설치 전입니다. 버튼 하나로 창 없이 설치합니다.": "Not installed yet. One button installs it in the background.",
+    "로그인됐습니다. Antigravity가 답하는지 확인하고 있습니다 (10~30초)": "Signed in. Checking that Antigravity answers (10–30 s)",
+    "Antigravity를 새 판으로 올리고 있습니다 (1~2분)": "Updating Antigravity (1–2 min)",
+    "로그인 상태를 확인하고 있습니다": "Checking whether you are signed in",
+    "브라우저가 열립니다. Google 구독 계정으로 로그인해 주십시오. 끝나면 자동으로 이어집니다.": "Your browser opens. Sign in with the Google account that has your plan. It continues by itself when you are done.",
+    "연결됨 · Google 구독 (Antigravity) · 피드백 반영을 Gemini가 합니다": "Connected · Google plan (Antigravity) · Gemini applies your feedback",
+    "확인됐습니다. 지금은 API 키로 연결되어 있습니다.": "Checked. Right now the API key is in use.",
+    "설치됐습니다. ‘Google 로그인’을 누르면 브라우저가 열립니다. Google 구독 계정으로 로그인하면 연결됩니다.": "Installed. Press <b>Sign in with Google</b> and your browser opens. Sign in with the Google account that has your plan and it connects.",
+    "API 키로 쓰려면 Gemini CLI를 먼저 설치합니다.": "To use an API key, install Gemini CLI first.",
+    "연결됨 · API 키 · 피드백 반영을 Gemini가 합니다 키 바꾸기": "Connected · API key · Gemini applies your feedback <a href=\"#\" id=\"gKeyEdit\" class=\"nw\">Change key</a>",
+    "키가 저장되어 있습니다. 지금은 Google 구독으로 연결되어 있습니다.": "A key is saved. Right now the Google plan is in use.",
+    "첫 편집은 Antigravity를 이 작업 폴더에서 열고 요청하면 됩니다. 규칙은 CLAUDE.md 와 같은 내용이 GEMINI.md 로 들어갑니다.": "For the first edit, open Antigravity in this work folder and ask. The same rules as CLAUDE.md go into GEMINI.md.",
+    "agy 를 입력해 실행합니다 (API 키로 연결했으면 gemini)": "Type <b>agy</b> and run it (<b>gemini</b> if you connected with an API key)",
+    
+    "브라우저에 열린 Google 화면에서 로그인을 마쳐 주십시오. 끝나면 여기가 자동으로 바뀝니다.": "Finish signing in on the Google page that opened in your browser. This page updates by itself when you are done.",
+    "설치됐습니다. 아래에 결제를 등록한 API 키를 넣습니다.": "Installed. Enter an API key with billing turned on below.", "로그인 화면 열기": "Open the sign-in page", "Gemini API 키 붙여넣기": "Paste your Gemini API key", "저장": "Save",
+    "Google AI Studio에서 ‘API 키 만들기’를 누르고 나온 키를 붙여넣습니다. 키는 이 컴퓨터에만 저장됩니다.": 'In <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a>, press ‘Create API key’ and paste the key here. It is stored only on this computer.',
+    "첫 영상 만들기": "Make your first video",
+    "리뷰 페이지에서 ‘새 영상’을 누르고 원본을 올리면 AI 편집자가 첫 편집을 만듭니다. 처음이면 샘플로 1분 만에 먼저 해 볼 수 있습니다.": "On the review page, press ‘New video’ and upload your footage. Your AI editor builds the first cut. New here? Try the sample first. It takes a minute.",
+    "리뷰 페이지에서 시작 →": "Start on the review page →",
+    "여기부터는 선택입니다. Claude 앱에서 대화로도 편집을 시키고 싶을 때만 합니다.": '<span style="font-weight:700;color:var(--text)">The rest is optional.</span> <span style="font-weight:400;color:var(--muted)">Only if you also want to direct edits by chatting in the Claude app.</span>',
+    "Claude 앱에 작업 폴더 연결": "Link the work folder to the Claude app",
+    "Claude 앱이 이 폴더의 영상을 보고 편집할 수 있게 한 번만 연결합니다.": "Link it once so the Claude app can see and edit the videos in this folder.",
+    "경로 복사": "Copy path", "복사했습니다": "Copied", "직접 복사해 주십시오": "Please copy it manually",
+    "Claude 앱에서 새 대화를 엽니다": "Open a <b>new chat</b> in the <b>Claude app</b>",
+    "입력창 왼쪽의 + → 폴더 추가를 누릅니다": "Press <b>+</b> left of the message box → <b>Add folder</b>",
+    "연결했습니다": "Linked",
+    "GPT로 첫 편집 맡기기": "First edit with GPT", "Gemini로 첫 편집 맡기기": "First edit with Gemini",
+    "첫 편집은 Codex 앱에서 이 작업 폴더를 열고 요청하면 됩니다. 규칙은 CLAUDE.md 와 같은 내용이 AGENTS.md 로 들어갑니다.": "For the first edit, open this work folder in the Codex app and ask. The same rules as CLAUDE.md go into AGENTS.md.",
+    "첫 편집은 Gemini CLI를 이 작업 폴더에서 열고 요청하면 됩니다. 규칙은 CLAUDE.md 와 같은 내용이 GEMINI.md 로 들어갑니다.": "For the first edit, open Gemini CLI in this work folder and ask. The same rules as CLAUDE.md go into GEMINI.md.",
+    "Codex 앱에서 프로젝트 열기를 누릅니다": "In the <b>Codex app</b>, press <b>Open project</b>",
+    "위 경로를 붙여넣어 이 폴더를 고릅니다": "Paste the path above and choose <b>this folder</b>",
+    "4번에서 복사한 문장을 보내면 편집이 시작됩니다": "Send the prompt copied in step 4 to start the edit",
+    "터미널에서 이 폴더로 이동합니다 (위 경로 복사)": "In a terminal, go to <b>this folder</b> (copy the path above)",
+    "gemini 를 입력해 실행합니다": "Type <b>gemini</b> to start it",
+    "OpenAI의 Codex 를 내 ChatGPT 계정(Plus·Pro)에 연결합니다. 처음 한 번 설치하고 로그인하면 됩니다.": "Connect OpenAI's Codex to your ChatGPT account (Plus or Pro). Install it once and sign in.",
+    "Google의 Gemini CLI 를 내 API 키로 연결합니다. 처음 한 번 설치하고 키를 넣으면 됩니다.": "Connect Google's Gemini CLI with your own API key. Install it once and enter the key.",
+    "다시 설치": "Reinstall", "ChatGPT로 로그인": "Sign in with ChatGPT",
+    "아직 설치 전입니다. 버튼 하나로 창 없이 설치합니다.": "Not installed yet. One button installs it, with no terminal window.",
+    "브라우저에서 로그인을 마쳐 주십시오. 화면이 안 보이면 위의 ‘로그인 화면 열기’를 누릅니다.": "Finish signing in in your browser. If you don't see the page, press ‘Open the sign-in page’ above.",
+    "설치됐습니다. ‘ChatGPT로 로그인’을 누릅니다.": "Installed. Press ‘Sign in with ChatGPT’.", "설치됐습니다. API 키를 넣어 주십시오.": "Installed. Enter your API key.",
+    "설치를 시작하는 중…": "Starting the install…",
+    "Claude Code 를 설치하는 중입니다…": "Installing Claude Code…", "승인 화면을 준비하는 중입니다…": "Preparing the authorization page…",
+    "브라우저에서 로그인을 마쳐 주십시오…": "Finish signing in in your browser…", "아직 연결 전입니다": "Not connected yet",
+    "브라우저의 승인 화면에서 ‘승인’을 눌러 주십시오. 화면이 안 보이면 위의 ‘승인 화면 열기’를 누릅니다.": "Click ‘Authorize’ on the page in your browser. If you don't see it, press ‘Open the authorization page’ above.",
+    "승인 창을 여는 중…": "Opening the authorization window…", "로그인 창을 여는 중…": "Opening the sign-in window…", "확인하는 중… (최대 20초)": "Checking… (up to 20 seconds)",
+    "대화로 첫 프로젝트 시키기": "Start a project by chat",
+    "프로젝트 폴더를 만들고, AI에게 보낼 요청 문장을 복사해 두겠습니다.": "This creates a project folder and copies the prompt to send to your AI.",
+    "프로젝트 이름 (예: 펨테크데모데이)": "Project name (e.g. Launch party)", "만들 영상 (예: 2분 하이라이트 4K, 30초 세로 릴스)": "What to make (e.g. 2-minute highlight in 4K, 30-second vertical reel)",
+    "폴더 만들기": "Create folder", "BGM 폴더 열기": "Open the music folder",
+    "설치 확인": "Check the installation",
+    "6초짜리 시험 영상을 만들어서 영상 만들기가 잘 되는지 확인합니다. 캡컷이 설치되어 있으면 캡컷 프로젝트도 만들어 봅니다. 1~2분 걸립니다.": "Makes a 6-second test video to check that rendering works. If CapCut is installed, it also makes a CapCut project. Takes 1–2 minutes.",
+    "설치 확인 실행": "Run the check", "다빈치 리졸브 프로 모드": "DaVinci Resolve pro mode", "다빈치 리졸브 Studio를 직접 쓰면서": "Work in DaVinci Resolve Studio yourself", "CutCake와 같이 작업합니다.": "alongside CutCake.", "프로 모드 설정 열기": "Open pro mode settings", "AI 에이전트 연결": "Connect an AI agent", "선택": "optional", "뮤즈 같은 AI 에이전트가": "Let an AI agent such as Muse", "이 컴퓨터의 CutCake에": "tell CutCake on this computer", "편집을 시키게 합니다.": "to edit.", "쓰지 않으면 그대로 두십시오.": "Leave it alone if you don't use one.", "AI 에이전트 연결 열기": "Open agent connection", "캡컷 프로젝트 폴더 열기": "Open the CapCut project folder",
+    "자세한 사용 설명서 보기 →": "Read the full guide →", "화면 그림과 함께": "It opens on the web,", "웹에서 봅니다.": "with screenshots.",
+    "작업 폴더 열기": "Open work folder", "리뷰 페이지로 →": "Go to the review page →", "업데이트 확인": "Check for updates", "업데이트": "Update",
+    "확인하는 중…": "Checking…", "지금은 확인할 수 없습니다. 인터넷 연결을 확인해 주십시오.": "Can't check right now. Check your internet connection.", "지금은 확인할 수 없습니다.": "Can't check right now.",
+    "업데이트하지 못했습니다. 다시 눌러 주십시오.": "Update failed. Press it again.", "업데이트는 컴퓨터에서 눌러 주십시오.": "Start the update from your computer.",
+    "피드백 반영 작업이 끝난 뒤에 업데이트할 수 있습니다.": "You can update after the current edit finishes.", "다시 켜는 중…": "Restarting…", "설치하는 중…": "Installing…",
+    "Claude Code 가 아직 설치되지 않았습니다. 시작하기 화면에서 설치가 끝난 뒤 다시 눌러 주십시오.": "Claude Code isn't installed yet. Press again once the install on this page finishes.",
+    "GPT(Codex)가 아직 설치되지 않았습니다.": "GPT (Codex) isn't installed yet.",
+    "로그인 창이 닫혔습니다. 'Claude 로그인'을 다시 눌러 주십시오.": "The sign-in window closed. Press ‘Regular sign-in’ again.",
+    "브라우저에 나온 코드를 붙여넣어 주십시오.": "Paste the code shown in your browser.",
+    "승인 창이 닫혔습니다. 다시 눌러 주십시오.": "The authorization window closed. Press the button again.",
+    "이 설치본에는 자동 토큰 기능이 없습니다. 'Claude 로그인'을 써 주십시오.": "This install can't create a one-year token. Use ‘Regular sign-in’ instead.",
+    "키 모양이 다릅니다. AI Studio에서 받은 키를 그대로 붙여 넣어 주십시오.": "That doesn't look like a key. Paste the key from AI Studio exactly as given.",
+    "프로젝트 이름을 적어 주십시오": "Enter a project name", "설치 프로그램을 실행하지 못했습니다.": "Couldn't run the installer.",
+    "연결됨 ·": "Connected ·", "피드백 반영을 Gemini가 합니다": "Gemini applies your feedback", "피드백 반영을 GPT가 합니다": "GPT applies your feedback", "키 바꾸기": "Change key",
+  };
+  const STEP = { "설치": "Installing", "준비": "Preparing" };
+  const sec = (n) => n ? " · " + n + "s" : "";
+  const href = (el) => { const a = el.querySelector("a"); return a ? a.href : "#"; };
+  const R = [
+    [/^(Claude|GPT|Gemini) 연결$/, (m) => "Connect " + m[1]],
+    [/^(Claude|GPT|Gemini) 설치$/, (m) => "Install " + m[1]],
+    [/^폴더 선택 창 위쪽 주소칸에 붙여넣기\((.+?)\) 하고 폴더 선택을 누릅니다$/, () => "In the folder picker, <b>paste (" + K + ")</b> into the address bar and press <b>Select folder</b>"],
+    [/^편집에 필요한 Claude Code 를 설치하는 중입니다 \(1~2분\)(?: · (\d+)초)?$/, (m) => "Installing Claude Code, which does the editing (1–2 min)" + sec(m[1])],
+    [/^(.+?) 중입니다 \(2~4분\)(?: · (\d+)초)?$/, (m) => (STEP[m[1]] || m[1]) + " (2–4 min)" + sec(m[2])],
+    [/^(.*?) ?인터넷 연결을 확인하고 ‘다시 설치’를 눌러 주십시오\.(?: ?자세히: (.*))?$/, (m) => (M[m[1].trim()] || m[1]) + " Check your internet connection and press ‘Reinstall’." + (m[2] ? '<br><small class="detail">Details: ' + m[2].replace(/</g, "&lt;") + "</small>" : "")],
+    [/^연결이 (.+?)에 끝납니다\. 버튼을 한 번 더 눌러 주십시오\.$/, (m) => "Your connection ends on " + m[1] + ". Press the button once more."],
+    [/^연결됨 · (.+?)까지 자동으로 편집합니다$/, (m) => "Connected · edits on its own until " + m[1]],
+    [/^로그인됨(?: · (\S+))? — 몇 주 뒤 만료되니 ‘Claude 연결 \(1년\)’을 권합니다$/, (m) => "Signed in" + (m[1] ? " · " + m[1] : "") + ". It expires in a few weeks, so ‘Connect Claude (1 year)’ is recommended"],
+    [/^브라우저에서 ‘승인’을 눌러 주십시오\. 창이 안 열렸으면 여기를 누릅니다\.$/, (m, el) => 'Click ‘Authorize’ in your browser. If no window opened, click <a href="' + href(el) + '" target="_blank">here</a>.'],
+    [/^브라우저에서 로그인을 마쳐 주십시오\. 창이 안 열렸으면 여기를 누릅니다\.$/, (m, el) => 'Finish signing in in your browser. If no window opened, click <a href="' + href(el) + '" target="_blank">here</a>.'],
+    [/^프로젝트: (.+)$/, (m) => "Projects: " + m[1]],
+    [/^자세히: (.*)$/, (m) => "Details: " + m[1].replace(/</g, "&lt;")],
+    [/^폴더를 열었습니다\./, (m, el) => { const b = el.querySelectorAll("b"), app = /Codex/.test(el.textContent) ? "the Codex app (the project opened on the work folder)" : /Gemini/.test(el.textContent) ? "Gemini CLI (started in the work folder)" : "the Claude app (the chat linked to the work folder)";
+      return "The folder is open. Put your footage in it, then paste with <b>" + (b[0] ? b[0].textContent : "Ctrl+V") + "</b> into " + app + " and send it to start the edit.<br><br>Prompt: <b>" + (b[1] ? b[1].textContent.replace(/</g, "&lt;") : "") + "</b>"; }],
+    [/^CutCake v(\S+) · 새 버전 v(\S+)가 있습니다$/, (m) => "CutCake v" + m[1] + ' · <span class="nw">v' + m[2] + " is available</span>"],
+    [/^CutCake v(\S+) · 최신 버전입니다$/, (m) => "CutCake v" + m[1] + ' · <span class="nw">up to date</span>'],
+    [/^v(\S+)로 업데이트$/, (m) => "Update to v" + m[1]],
+    [/^받는 중 (\d+)%$/, (m) => "Downloading " + m[1] + "%"],
+    [/^업데이트하지 못했습니다: (.*)$/, (m) => "Update failed: " + m[1].replace(/</g, "&lt;")],
+  ];
+  const ko = /[가-힣]/, norm = (x) => x.replace(/\s+/g, " ").trim();
+  const SEL = "h1, h2, .gway h4, p, li, button, a.btnlink, .state, .hint, .engHead b, .engSub, small, .msg, #verTxt";
+  function one(el) {
+    if (el.id === "stLog" || !ko.test(el.textContent)) return;
+    const k = norm(el.textContent);
+    if (M[k] != null && !el.querySelector("svg")) { el.innerHTML = M[k]; return; }
+    for (const [re, f] of R) { const m = k.match(re); if (m) { el.innerHTML = f(m, el); return; } }
+    const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); let n;      // 통째로 못 바꾸면 글 조각만
+    while ((n = w.nextNode())) { const t = norm(n.nodeValue); if (t && M[t] != null && !/</.test(M[t])) n.nodeValue = n.nodeValue.replace(n.nodeValue.trim(), M[t]); }
+  }
+  let busy = false;
+  function run() {
+    if (busy) return; busy = true;
+    try {
+      document.querySelectorAll(SEL).forEach(one);
+      document.querySelectorAll("[placeholder]").forEach((e) => { const v = e.getAttribute("placeholder"); if (M[v]) e.setAttribute("placeholder", M[v]); });
+      if (M[document.title]) document.title = M[document.title];
+      if (typeof S !== "undefined" && S) document.querySelectorAll(".kbdv").forEach((e) => { e.textContent = S.platform === "mac" ? "⌘V" : "Ctrl+V"; });
+    } finally { busy = false; }
+  }
+  let t = 0;
+  new MutationObserver(() => { clearTimeout(t); t = setTimeout(run, 0); }).observe(document.body, { subtree: true, childList: true, characterData: true });
+  run();
+})();
+(() => { const b = document.getElementById("agentGo"); if (!b) return;
+  if (/\.ts\.net$/.test(location.hostname)) { document.getElementById("sAgent").classList.add("hide"); document.getElementById("sResolve").classList.add("hide"); return; }   // 폰(원격)에서는 켜고 끌 수 없다
+  b.onclick = () => { location.href = "/?pro=1&agent=1"; };
+  document.getElementById("resolveGo").onclick = () => { location.href = "/?pro=1&resolve=1"; }; })();
+</script>
+</body>
+</html>

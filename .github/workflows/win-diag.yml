@@ -25,7 +25,7 @@ jobs:
           for ($i = 0; $i -lt 40; $i++) { try { $r = Invoke-WebRequest 'http://127.0.0.1:8765/api/license' -UseBasicParsing -TimeoutSec 5; Write-Output "RESULT server: up"; break } catch { Start-Sleep 3 } }
           Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*server.py*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
           Start-Sleep 2
-          foreach ($f in @('linkdl.py', 'easy.html', 'index.html', 'server.py')) { Copy-Item (Join-Path $env:GITHUB_WORKSPACE "diag\$f") (Join-Path $inst "Review\$f") -Force }
+          Get-ChildItem (Join-Path $env:GITHUB_WORKSPACE 'diag\review') -File | ForEach-Object { Copy-Item $_.FullName (Join-Path $inst "Review\$($_.Name)") -Force }
           $env:PYTHONUTF8 = '1'
           Write-Output "=== link test (program's own python) ==="
           & $py (Join-Path $env:GITHUB_WORKSPACE 'diag\linktest.py') $inst fresh 2>&1 | ForEach-Object { Write-Output "$_" }
@@ -44,6 +44,36 @@ jobs:
           Link 'https://example.com/nothing-here' 'no video page'
           Link 'not a link' 'bad text'
           Write-Output "--- server.log tail"; Get-Content (Join-Path $inst 'Review\server.log') -Encoding UTF8 -ErrorAction SilentlyContinue | Select-Object -Last 12
+  win-inspected:
+    # 보안 프로그램이 보안 연결을 검사하는 컴퓨터 흉내: 브라우저는 되는데 pip·npm 만 안 되는 상황
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install, then run everything through a connection inspector
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $env:PSModulePath = [Environment]::GetEnvironmentVariable('PSModulePath', 'Machine')
+          gh release download v1.3.0 -p CutCake-Windows-Setup.exe -R $env:GITHUB_REPOSITORY -O setup.exe
+          $p = Start-Process (Join-Path $PWD 'setup.exe') -ArgumentList '/S' -PassThru
+          if (-not $p.WaitForExit(25 * 60 * 1000)) { Write-Output "RESULT install: STILL RUNNING"; Stop-Process -Id $p.Id -Force } else { Write-Output "RESULT install: exit $($p.ExitCode)" }
+          $inst = Join-Path $env:USERPROFILE 'CutCake'; $rt = Join-Path $env:LOCALAPPDATA 'CutCake\runtime'; $py = Join-Path $rt 'python\python.exe'
+          for ($i = 0; $i -lt 40; $i++) { try { $r = Invoke-WebRequest 'http://127.0.0.1:8765/api/license' -UseBasicParsing -TimeoutSec 5; break } catch { Start-Sleep 3 } }
+          Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*server.py*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+          Get-ChildItem (Join-Path $env:GITHUB_WORKSPACE 'diag\review') -File | ForEach-Object { Copy-Item $_.FullName (Join-Path $inst "Review\$($_.Name)") -Force }
+          python -m pip install -q mitmproxy 2>&1 | Select-Object -Last 2
+          $mitm = Start-Process mitmdump -ArgumentList '--listen-host 127.0.0.1 --listen-port 8899 --set connection_strategy=lazy -q' -PassThru -WindowStyle Hidden
+          $cer = Join-Path $env:USERPROFILE '.mitmproxy\mitmproxy-ca-cert.cer'
+          for ($i = 0; $i -lt 30 -and -not (Test-Path $cer); $i++) { Start-Sleep 1 }
+          Write-Output "RESULT inspector: running=$(-not $mitm.HasExited) cert=$(Test-Path $cer)"
+          certutil -addstore -f Root $cer | Select-Object -Last 1
+          $env:HTTPS_PROXY = 'http://127.0.0.1:8899'; $env:HTTP_PROXY = 'http://127.0.0.1:8899'; $env:NO_PROXY = '127.0.0.1,localhost'
+          $env:PYTHONUTF8 = '1'
+          & $py (Join-Path $env:GITHUB_WORKSPACE 'diag\mitm_check.py') $inst 2>&1 | ForEach-Object { Write-Output "$_" }
+          Stop-Process -Id $mitm.Id -Force -ErrorAction SilentlyContinue
   mac:
     runs-on: macos-latest
     timeout-minutes: 45
@@ -65,7 +95,8 @@ jobs:
           for V in old new; do
             ROOT="$RUNNER_TEMP/root $V 한글"
             mkdir -p "$ROOT/_build" && cp -R "$KIT/Review" "$ROOT/Review"
-            for f in linkdl.py easy.html index.html server.py; do cp "diag/$f" "$ROOT/Review/$f"; done
+            cp diag/review/* "$ROOT/Review/"
+            if [ "$V" = old ]; then for f in "$ROOT"/Review/*.py; do /usr/bin/python3 -m py_compile "$f" 2>/dev/null || echo "RESULT python 3.9 cannot read: $(basename "$f")"; done; echo "RESULT python 3.9 syntax check done"; fi
             if [ "$V" = old ]; then /usr/bin/python3 -m venv "$ROOT/_build/reels_venv"; else "$NEWPY" -m venv "$ROOT/_build/reels_venv"; fi
             echo "=== Mac, $V python: $("$ROOT/_build/reels_venv/bin/python" -V 2>&1) ==="
             PYTHONUTF8=1 "$ROOT/_build/reels_venv/bin/python" diag/linktest.py "$ROOT" fresh 2>&1
