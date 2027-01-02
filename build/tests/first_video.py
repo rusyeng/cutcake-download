@@ -81,6 +81,20 @@ try:
         print("RESULT " + next((x for x in L.splitlines() if x.startswith("python:")), "python: ?"), flush=True)
         if not ok:
             print(L[-2500:])
+            continue
+        # 완성 영상이 실제 브라우저(윈도우 Edge, 맥 Chrome)에서 재생되는지, 브라우저가 못 트는 형식이면 사본으로 바뀌는지
+        names = [v]
+        if lang == "ko" or len(sys.argv) > 4:
+            hv = "Playback_HEVC_v1.mp4"; ff = dict(os.environ, PATH=os.environ["PATH"] + os.pathsep + str(WS / "_build" / "tools" / "bin"))
+            r = subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(f), "-map", "0:v:0", "-map", "0:a:0", "-c:v", "libx265", "-preset", "ultrafast", "-tag:v", "hvc1",
+                                "-c:a", "copy", "-movflags", "+faststart", str(WS / "Exports" / hv)], capture_output=True, text=True, env=ff)
+            res("make HEVC sample", r.returncode == 0, r.stderr[-200:])
+            names += [hv] if r.returncode == 0 else []
+        for n in names:
+            r = subprocess.run([sys.executable, str(HERE / "playback.py"), str(PORT), n], capture_output=True, text=True, encoding="utf-8", errors="replace", env=dict(os.environ, PYTHONUTF8="1"))
+            print(r.stdout.strip() or r.stderr[-800:], flush=True)
+            if r.returncode:
+                bad.append("playback " + n)
 finally:
     srv.terminate()
     try:
