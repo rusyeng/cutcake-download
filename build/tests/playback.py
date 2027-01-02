@@ -6,7 +6,7 @@ import base64, json, os, shutil, socket, struct, subprocess, sys, tempfile, time
 from pathlib import Path
 
 PORT, VIDEO = sys.argv[1], sys.argv[2]
-CAND = [sys.argv[3]] if len(sys.argv) > 3 else [
+CAND = [sys.argv[3]] if len(sys.argv) > 3 and sys.argv[3] else [
     r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"]
 EXE = next((c for c in CAND if Path(c).is_file()), None)
@@ -81,6 +81,9 @@ try:
         time.sleep(1)
     if not ok:
         st["at"] = w.js("location.href"); st["js_error"] = getattr(w, "err", "")
+    if ok and len(sys.argv) > 4:                # 옛 버전을 보던 채로 창을 다시 열면 가장 새 버전이 나와야 한다
+        w.js(f"localStorage.setItem('easy.video',{json.dumps(VIDEO)})"); w.call("Page.navigate", url=f"http://127.0.0.1:{PORT}/easy"); time.sleep(4)
+        st["reopened"] = w.js("cur"); ok = st["reopened"] == sys.argv[4]
     st["hevc"] = hevc; st["sec"] = round(time.time() - t0, 1)
 except Exception as e:
     st["error"] = repr(e)

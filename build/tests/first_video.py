@@ -95,6 +95,15 @@ try:
             print(r.stdout.strip() or r.stderr[-800:], flush=True)
             if r.returncode:
                 bad.append("playback " + n)
+        if lang == "ko" or len(sys.argv) > 4:
+            import shutil
+            new = v.replace("_v1.", "_v12."); shutil.copyfile(f, WS / "Exports" / v.replace("_v1.", "_v9.")); shutil.copyfile(f, WS / "Exports" / new)
+            r = subprocess.run([sys.executable, str(HERE / "playback.py"), str(PORT), v, "", new], capture_output=True, text=True, encoding="utf-8", errors="replace", env=dict(os.environ, PYTHONUTF8="1"))
+            print("RESULT reopen shows newest: " + ("OK" if not r.returncode else "FAIL") + " " + (r.stdout.strip() or r.stderr[-800:])[-400:], flush=True)
+            if r.returncode:
+                bad.append("reopen")
+            for x in ("_v9.", "_v12."):
+                (WS / "Exports" / v.replace("_v1.", x)).unlink(missing_ok=True)
 finally:
     srv.terminate()
     try:
